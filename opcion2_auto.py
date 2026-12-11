@@ -20,6 +20,9 @@ from base_excel import (
     guardar_logs_en_sheets
 )
 
+import time
+from datetime import datetime
+
 logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(levelname)s - %(message)s')
 
@@ -71,8 +74,7 @@ def ejecutar_opcion_2():
         sheet_service = obtener_conexion_google_sheets()
         if sheet_service:
             animes_previos_sheets = leer_animes_pendientes(sheet_service)
-            verificar_animes_desaparecidos(
-                sheet_service, animes_previos_sheets, nombres_anime)
+            #verificar_animes_desaparecidos(sheet_service, animes_previos_sheets, nombres_anime)
             
             # AGREGAR ESTO: Inyectar animes de Sheets que requieran "Cambiar Fuente" si no venían en la web
             for item in animes_previos_sheets:

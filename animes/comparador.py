@@ -152,9 +152,14 @@ def tomar_captura_express(url, nombre_fuente, nombre_anime="", episodio=""):
 
     # Configuración del navegador temporal en modo headless (invisible)
     options = Options()
+    
+    # 🛠️ IMPORTANTE: Indicar explícitamente dónde está instalado Google Chrome en Linux/Docker
+    options.binary_location = "/usr/bin/google-chrome"
+
     options.add_argument("--headless=new")
     options.add_argument("--disable-gpu")
     options.add_argument("--no-sandbox")
+    options.add_argument("--disable-dev-shm-usage")  # Vital para contenedores Docker con memoria compartida limitada
     options.add_argument("--window-size=1920,1080")
     options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 

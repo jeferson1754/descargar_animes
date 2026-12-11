@@ -6,6 +6,7 @@ from download.descargar import proceso_local_descargar_archivos
 from utilidades.limpieza import (
     ejecutar_rutina_limpieza,
     limpiar_videos_vistos,
+    limpiar_videos_antiguos,
     limpiar_carpetas_fechas_vacias,
 )
 from base_excel import (
@@ -14,7 +15,15 @@ from base_excel import (
     verificar_animes_desaparecidos,
     guardar_logs_en_sheets,
 )
-from recorte.api_anime import ejecucion_recortador
+
+import time
+from datetime import datetime
+from pathlib import Path
+from recorte.api_anime import (
+    ejecucion_recortador,
+    sincronizar_referencias_validadas,
+    load_cache,
+)
 from notificaciones_telegram import enviar_mensaje_telegram
 
 logging.basicConfig(level=logging.INFO,
@@ -22,9 +31,9 @@ logging.basicConfig(level=logging.INFO,
 
 
 def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
-    """Marca como 'Visto' en Sheets lo que ya no está en la web y borra sus videos."""
+    """Marca como 'Visto' en Sheets lo que ya no está en la web y limpia videos."""
     if not sheet_service:
-        logging.warning("⚠️ Sin conexión a Google Sheets: se omite limpieza de vistos.")
+        logging.warning("⚠️ Sin conexión a Google Sheets: se omite limpieza de videos.")
         return
 
     registros_sheets = leer_animes_pendientes(sheet_service)
@@ -42,8 +51,25 @@ def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
         if actualizados > 0:
             registros_sheets = leer_animes_pendientes(sheet_service)
 
+# 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
+    # de cualquier episodio que hayas aprobado en Google Sheets ('OP bien' / 'ED bien')
+    try:
+        base_path = Path(download_dir)
+        cache_recorte = load_cache(base_path / "anime_x3_cache.json")
+        sincronizar_referencias_validadas(base_path, cache_recorte)
+    except Exception as e:
+        logging.warning(f"⚠️ No se pudieron sincronizar referencias antes de limpiar vistos: {e}")
+
+    # 1. Elimina los episodios marcados como 'Visto'
     limpiar_videos_vistos(download_dir, registros_sheets, sheet_service=sheet_service)
 
+    # 2. Elimina videos con más de 7 días que NO estén Pendientes/Completados ni Vistos
+    limpiar_videos_antiguos(
+        download_dir,
+        registros_sheets,
+        dias_retencion_videos=7,
+        sheet_service=sheet_service,
+    )
 
 def ejecutar_opcion_4():
     download_dir = DOWNLOAD_DIR if os.path.exists(
@@ -79,13 +105,13 @@ def ejecutar_opcion_4():
             dias_retencion_capturas=3,  # Mantiene capturas de los últimos 3 días
         )
 
-        _sincronizar_y_limpiar_vistos(download_dir, sheet_service)
-        limpiar_carpetas_fechas_vacias(download_dir)
-
         ejecucion_recortador()
 
         if sheet_service:
             guardar_logs_en_sheets(sheet_service)
+            
+        _sincronizar_y_limpiar_vistos(download_dir, sheet_service)
+        limpiar_carpetas_fechas_vacias(download_dir)
 
         # Un único mensaje de cierre según el resultado
         if se_descargaron_archivos:
@@ -100,7 +126,6 @@ def ejecutar_opcion_4():
             )
 
         enviar_mensaje_telegram(mensaje_final)
-
 
 if __name__ == "__main__":
     ejecutar_opcion_4()
