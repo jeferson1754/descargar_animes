@@ -755,14 +755,20 @@ def get_marks(
     # 2. Intentar coincidencia por huella de audio local (0 tokens de IA)
     if not forzar_gemini and not (marks["op"] or marks["ed"]):
         ubic = ubicacion_sheets or _ubicar_episodio(src, cache_path.parent)
-        if ubic:
+        motivo_sin_audio = None
+
+        if not ubic:
+            motivo_sin_audio = "No se pudo identificar el nombre del anime para buscar sus referencias."
+        else:
             nombre_anime = ubic[0]
             refs_dir = cache_path.parent / REFS_DIRNAME
             carpeta_ref = refs_dir / _slug_anime(nombre_anime)
             tiene_ref_op = (carpeta_ref / "op_ref.wav").is_file()
             tiene_ref_ed = (carpeta_ref / "ed_ref.wav").is_file()
 
-            if tiene_ref_op or tiene_ref_ed:
+            if not (tiene_ref_op or tiene_ref_ed):
+                motivo_sin_audio = f"El anime '{nombre_anime}' aún no tiene archivos .wav de referencia guardados."
+            else:
                 ref_marks, scores = detectar_por_referencia_audio(
                     FFMPEG, src, duration, refs_dir, nombre_anime
                 )
@@ -792,6 +798,25 @@ def get_marks(
                             ubicacion=ubic,
                         )
                     return marks, "Audio-Ref", detail
+
+                # Si tenía referencias pero no alcanzó el umbral mínimo
+                detalles_score = []
+                if tiene_ref_op:
+                    detalles_score.append(f"OP: {scores['op']:.2f} ({'✅' if valid_ref['op'] else '❌ < 0.33'})")
+                if tiene_ref_ed:
+                    detalles_score.append(f"ED: {scores['ed']:.2f} ({'✅' if valid_ref['ed'] else '❌ < 0.33'})")
+                motivo_sin_audio = (
+                    f"La huella de audio de '{nombre_anime}' no coincidió lo suficiente "
+                    f"({' | '.join(detalles_score)})."
+                )
+
+        if motivo_sin_audio:
+            log.info("  ⚠️ Audio-Ref omitido: %s", motivo_sin_audio)
+            notificar(
+                f"⚠️ No se pudo usar Audio-Ref (se consultará Gemini)\n"
+                f"📁 {src.relative_to(cache_path.parent)}\n"
+                f"❗ Motivo: {motivo_sin_audio}"
+            )
 
     # 3. Consultar Gemini si no hubo caché ni coincidencia por audio
     if not (marks["op"] or marks["ed"]):
