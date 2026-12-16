@@ -76,7 +76,8 @@ VIDEO_EXTS = {".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v"}
 DEFAULT_INPUT = os.environ.get("CARPETA_DESCARGAS")
 
 if not DEFAULT_INPUT:
-    raise ValueError("❌ Error: La variable de entorno 'CARPETA_DESCARGAS' no está configurada.")
+    raise ValueError(
+        "❌ Error: La variable de entorno 'CARPETA_DESCARGAS' no está configurada.")
 else:
     DEFAULT_INPUT = Path(DEFAULT_INPUT)
 
@@ -111,7 +112,8 @@ def _version_modelo(nombre: str | None) -> tuple[int, int] | None:
 
 def _modelos_superiores(model_preferido: str, version_min_exclusiva: tuple[int, int]) -> list[str]:
     """Modelos disponibles con versión estrictamente superior a `version_min_exclusiva`."""
-    candidatos = [model_preferido] + [m for m in MODELOS_FALLBACK if m != model_preferido]
+    candidatos = [model_preferido] + \
+        [m for m in MODELOS_FALLBACK if m != model_preferido]
     resultado = []
     for m in candidatos:
         v = _version_modelo(m)
@@ -188,10 +190,12 @@ def notificar(texto: str) -> None:
     global _aviso_sin_telegram
     if enviar_mensaje_telegram is None:
         if not _aviso_sin_telegram:
-            log.warning("No encuentro notificaciones_telegram.py: no se enviarán avisos.")
+            log.warning(
+                "No encuentro notificaciones_telegram.py: no se enviarán avisos.")
             _aviso_sin_telegram = True
         return
-    texto = texto[:3900]                       # límite de Telegram: 4096 caracteres
+    # límite de Telegram: 4096 caracteres
+    texto = texto[:3900]
     try:
         enviar_mensaje_telegram(texto)
     except Exception:
@@ -371,7 +375,8 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
 # --------------------------------------------------------------------------- #
 # Registro de Gemini en Google Sheets (columnas J:L de la hoja "Animes")
 # --------------------------------------------------------------------------- #
-INDICE_DESCARGAS = "descargas_index.json"   # lo escribe descargar.py en la carpeta de entrada
+# lo escribe descargar.py en la carpeta de entrada
+INDICE_DESCARGAS = "descargas_index.json"
 _sheets_estado = {"service": None, "intentado": False, "filas": None}
 
 
@@ -398,9 +403,11 @@ def _servicio_sheets():
     if not _sheets_estado["intentado"]:
         _sheets_estado["intentado"] = True
         try:
-            _sheets_estado["service"] = _importar_base_excel().obtener_conexion_google_sheets()
+            _sheets_estado["service"] = _importar_base_excel(
+            ).obtener_conexion_google_sheets()
         except Exception as e:
-            log.warning("  Sheets no disponible, no se guardará lo de Gemini: %s", e)
+            log.warning(
+                "  Sheets no disponible, no se guardará lo de Gemini: %s", e)
     return _sheets_estado["service"]
 
 
@@ -412,7 +419,8 @@ def _leer_filas_sheets(forzar_recarga: bool = False) -> list[dict]:
     if not service:
         return []
     try:
-        _sheets_estado["filas"] = _importar_base_excel().leer_animes_pendientes(service)
+        _sheets_estado["filas"] = _importar_base_excel(
+        ).leer_animes_pendientes(service)
     except Exception as e:
         log.warning("  No se pudo leer Google Sheets: %s", e)
         return []
@@ -454,7 +462,8 @@ def _ubicar_episodio(src: Path, in_dir: Path) -> tuple[str, str] | None:
     nombre_src = src.name.lower()
 
     for f in filas:
-        archivo_sheet = str(f.get("archivo", "")).strip().replace("\\", "/").lower()
+        archivo_sheet = str(f.get("archivo", "")
+                            ).strip().replace("\\", "/").lower()
         if archivo_sheet and not archivo_sheet.startswith("[eliminado]"):
             if archivo_sheet == rel_src or Path(archivo_sheet).name == nombre_src:
                 return str(f["nombre"]), str(f["episodio"])
@@ -479,7 +488,8 @@ def _ubicar_episodio(src: Path, in_dir: Path) -> tuple[str, str] | None:
         nombre_comp = re.sub(r"[^a-z0-9]+", "", _norm(nombre_raw))
         if len(nombre_comp) >= 6 and nombre_comp in archivo_compacto:
             if len(nombre_comp) > largo_comp:
-                mejor_comp, largo_comp = (nombre_raw, str(f.get("episodio", "")).strip()), len(nombre_comp)
+                mejor_comp, largo_comp = (nombre_raw, str(
+                    f.get("episodio", "")).strip()), len(nombre_comp)
     return mejor_comp
 
 
@@ -526,7 +536,7 @@ def sincronizar_referencias_validadas(in_dir: Path, cache: dict) -> None:
 
     refs_dir = in_dir / REFS_DIRNAME
     for item in filas:
-        
+
         eval_txt = str(item.get("evaluacion_gemini", "")).strip().lower()
         if not eval_txt:
             continue
@@ -576,7 +586,8 @@ def validate_range(r, duration: float, name: str | None = None, reasons: list | 
         if name:
             log.log(level, msg, *a)
             if reasons is not None:
-                reasons.append((msg % a).strip().rstrip(".").replace("Gemini: ", ""))
+                reasons.append((msg % a).strip().rstrip(
+                    ".").replace("Gemini: ", ""))
 
     if not r or r[0] is None or r[1] is None:
         say(logging.INFO, "  Gemini: sin %s.", name)
@@ -766,18 +777,23 @@ def get_marks(
             tiene_ref_op = (carpeta_ref / "op_ref.wav").is_file()
             tiene_ref_ed = (carpeta_ref / "ed_ref.wav").is_file()
 
-            if not (tiene_ref_op or tiene_ref_ed):
-                motivo_sin_audio = f"El anime '{nombre_anime}' aún no tiene archivos .wav de referencia guardados."
+            if not (tiene_ref_op and tiene_ref_ed):
+                faltantes = []
+                if not tiene_ref_op:
+                    faltantes.append("OP (op_ref.wav)")
+                if not tiene_ref_ed:
+                    faltantes.append("ED (ed_ref.wav)")
+                motivo_sin_audio = (
+                    f"El anime '{nombre_anime}' no tiene ambas referencias completas "
+                    f"(falta: {' y '.join(faltantes)})."
+                )
             else:
                 ref_marks, scores = detectar_por_referencia_audio(
                     FFMPEG, src, duration, refs_dir, nombre_anime
                 )
                 valid_ref = validate_marks(ref_marks, duration, verbose=False)
 
-                op_ok = (not tiene_ref_op) or bool(valid_ref["op"])
-                ed_ok = (not tiene_ref_ed) or bool(valid_ref["ed"])
-
-                if (valid_ref["op"] or valid_ref["ed"]) and op_ok and ed_ok:
+                if valid_ref["op"] and valid_ref["ed"]:
                     marks = valid_ref
                     modelo_audio = f"Audio-Ref (OP:{scores['op']:.2f}, ED:{scores['ed']:.2f})"
                     detail["model"] = modelo_audio
@@ -799,21 +815,17 @@ def get_marks(
                         )
                     return marks, "Audio-Ref", detail
 
-                # Si tenía referencias pero no alcanzó el umbral mínimo
-                detalles_score = []
-                if tiene_ref_op:
-                    detalles_score.append(f"OP: {scores['op']:.2f} ({'✅' if valid_ref['op'] else '❌ < 0.33'})")
-                if tiene_ref_ed:
-                    detalles_score.append(f"ED: {scores['ed']:.2f} ({'✅' if valid_ref['ed'] else '❌ < 0.33'})")
+                # Tiene ambos archivos (op_ref.wav y ed_ref.wav), pero la similitud fue baja
                 motivo_sin_audio = (
-                    f"La huella de audio de '{nombre_anime}' no coincidió lo suficiente "
-                    f"({' | '.join(detalles_score)})."
+                    f"Probabilidad de acierto baja en '{nombre_anime}' "
+                    f"(OP: {scores['op']:.2f} {'✅' if valid_ref['op'] else '❌ bajo 0.33'} | "
+                    f"ED: {scores['ed']:.2f} {'✅' if valid_ref['ed'] else '❌ bajo 0.33'})."
                 )
 
         if motivo_sin_audio:
             log.info("  ⚠️ Audio-Ref omitido: %s", motivo_sin_audio)
             notificar(
-                f"⚠️ No se pudo usar Audio-Ref (se consultará Gemini)\n"
+                f"⚠️ Se usará Gemini en lugar de Audio-Ref\n"
                 f"📁 {src.relative_to(cache_path.parent)}\n"
                 f"❗ Motivo: {motivo_sin_audio}"
             )
@@ -848,7 +860,8 @@ def get_marks(
         elif modelo_ok:
             detalle = "❌ No funcionó: Gemini respondió pero sin marcas válidas de OP/ED"
         else:
-            detalle = "❌ No funcionó: " + (meta.get("detalle") or "sin respuesta")
+            detalle = "❌ No funcionó: " + \
+                (meta.get("detalle") or "sin respuesta")
         modelo_hoja = modelo_ok or f"{args.gemini_model} (sin respuesta)"
         if registrar_resultado_sheets and (
                 (marks["op"] or marks["ed"]) or registrar_fallo_sheets):
@@ -910,7 +923,8 @@ def process_file(src: Path, args, in_dir: Path, cache, cache_path) -> bool:
             "  Sin marcas de tiempo para %s. Se deja el archivo sin tocar.", rel)
         intentos = ""
         if detail["intentos"] and "todos los modelos" not in (detail["reason"] or ""):
-            intentos = "\n⚠️ Modelos que fallaron: " + " | ".join(detail["intentos"])
+            intentos = "\n⚠️ Modelos que fallaron: " + \
+                " | ".join(detail["intentos"])
         notificar(f"❌ No se pudo procesar el episodio (x{args.speed:g})\n"
                   f"📁 {rel}\n"
                   f"❗ Motivo: {detail['reason'] or 'Gemini no devolvió marcas de OP/ED'}"
@@ -1014,7 +1028,8 @@ def _buscar_archivos_reproceso(in_dir: Path, item: dict) -> tuple[Path | None, P
 
     for orig, proc in posibles_pares:
         if orig.is_file() and _es_subruta(in_dir, orig):
-            proc_existente = proc if (proc.is_file() and _es_subruta(in_dir, proc)) else None
+            proc_existente = proc if (
+                proc.is_file() and _es_subruta(in_dir, proc)) else None
             return orig, proc_existente
 
     for orig_dir in sorted(in_dir.rglob(ORIGINALS_DIRNAME)):
@@ -1099,7 +1114,8 @@ def _reprocesar_episodio_superior(
 
     processed_dir = original.parent.parent / PROCESSED_DIRNAME
     processed_dir.mkdir(exist_ok=True)
-    dst = procesado_anterior if procesado_anterior else (processed_dir / f"{original.stem}.mp4")
+    dst = procesado_anterior if procesado_anterior else (
+        processed_dir / f"{original.stem}.mp4")
     tmp_dst = dst.with_name(dst.stem + ".reproceso.part.mp4")
 
     try:
@@ -1157,7 +1173,8 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
     """
     filas = _leer_filas_sheets(forzar_recarga=True)
     if not filas:
-        log.warning("⚠️ Sheets no disponible o vacío: se omite la revisión de modelos < 3.6.")
+        log.warning(
+            "⚠️ Sheets no disponible o vacío: se omite la revisión de modelos < 3.6.")
         return
 
     candidatos = []
@@ -1180,14 +1197,16 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
         if ver is None or ver >= VERSION_MODELO_MINIMA:
             continue
 
-        clave = (str(item.get("nombre", "")).strip().lower(), str(item.get("episodio", "")).strip())
+        clave = (str(item.get("nombre", "")).strip().lower(),
+                 str(item.get("episodio", "")).strip())
         if clave in vistos:
             continue
         vistos.add(clave)
         candidatos.append(item)
 
     if not candidatos:
-        log.info("✨ Revisión de las 19:00: no hay episodios no vistos con modelo < 3.6.")
+        log.info(
+            "✨ Revisión de las 19:00: no hay episodios no vistos con modelo < 3.6.")
         return
 
     log.info("🔍 Revisión de las 19:00: %d episodio(s) no visto(s) con modelo < 3.6.",
@@ -1198,7 +1217,8 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
         original, proc_anterior = _buscar_archivos_reproceso(in_dir, item)
         if not original:
             log.warning("  ⚠️ No se encontró archivo original en '%s' para %s Ep. %s (%s).",
-                        ORIGINALS_DIRNAME, item.get("nombre"), item.get("episodio"),
+                        ORIGINALS_DIRNAME, item.get(
+                            "nombre"), item.get("episodio"),
                         item.get("modelo_gemini"))
             err += 1
             continue
@@ -1274,7 +1294,8 @@ def ejecucion_recortador() -> int:
             return 0
         runs = cache.setdefault("runs", {})
         if hora in runs.get(hoy, []):
-            log.info("⏭️ El recorte de las %02d:00 ya se ejecutó hoy (%s); se omite.", hora, hoy)
+            log.info(
+                "⏭️ El recorte de las %02d:00 ya se ejecutó hoy (%s); se omite.", hora, hoy)
             return 0
 
     if not FFMPEG:
@@ -1299,7 +1320,8 @@ def ejecucion_recortador() -> int:
 
     if not args.forzar:
         fecha_limite = (ahora - timedelta(days=7)).strftime("%Y-%m-%d")
-        runs = {k: v for k, v in cache.get("runs", {}).items() if k >= fecha_limite}
+        runs = {k: v for k, v in cache.get(
+            "runs", {}).items() if k >= fecha_limite}
         runs.setdefault(hoy, []).append(hora)
         cache["runs"] = runs
         save_cache(cache_path, cache)
@@ -1307,7 +1329,8 @@ def ejecucion_recortador() -> int:
     # Sincroniza referencias de OP/ED de episodios ya aprobados en Google Sheets
     sincronizar_referencias_validadas(in_dir, cache)
 
-    skip_dirs = {PROCESSED_DIRNAME.lower(), ORIGINALS_DIRNAME.lower(), REFS_DIRNAME.lower()}
+    skip_dirs = {PROCESSED_DIRNAME.lower(), ORIGINALS_DIRNAME.lower(),
+                 REFS_DIRNAME.lower()}
 
     def in_output_folder(p: Path) -> bool:
         """True si el archivo ya está dentro de 'procesados', 'originales' o 'referencias_oped'."""
@@ -1365,7 +1388,8 @@ def ejecucion_recortador() -> int:
     )
     reprocesos_hechos = cache.setdefault("reprocesos_19", [])
     if not interrumpido and en_ventana_reproceso and hoy not in reprocesos_hechos:
-        reprocesos_hechos = [d for d in reprocesos_hechos if d >= (ahora_fin - timedelta(days=7)).strftime("%Y-%m-%d")]
+        reprocesos_hechos = [d for d in reprocesos_hechos if d >= (
+            ahora_fin - timedelta(days=7)).strftime("%Y-%m-%d")]
         reprocesos_hechos.append(hoy)
         cache["reprocesos_19"] = reprocesos_hechos
         save_cache(cache_path, cache)
