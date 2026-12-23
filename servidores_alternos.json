@@ -192,5 +192,23 @@
             }
         ],
         "actualizado": "2026-11-08 23:12:29"
+    },
+    "natsu e no tunnel sayonara no deguchi|1": {
+        "fuente": "Jkanime",
+        "servidores": [
+            {
+                "servidor": "Mega",
+                "enlace": "https://c1.jkplayers.com/d/81kn2970GLIKM/"
+            },
+            {
+                "servidor": "Mediafire",
+                "enlace": "https://c1.jkplayers.com/d/0OpN3103Y1laI/"
+            },
+            {
+                "servidor": "Mixdrop",
+                "enlace": "https://c1.jkplayers.com/d/qMal2954e28rE/"
+            }
+        ],
+        "actualizado": "2026-12-23 16:03:35"
     }
 }

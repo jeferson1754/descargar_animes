@@ -10,10 +10,10 @@ import os
 
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/app/descargas")
 
-DOWNLOAD_DIR_2 = r"D:\Xampp\htdocs\descargar_animes\Descargas"
+DOWNLOAD_DIR_2 = r"C:\Users\jvargas\Phyton\Descargar_Animes\descargas"
 
-SERVIDOR = "https://inventarioncc.infinityfreeapp.com/"
-# SERVIDOR = "http://localhost/"
+#SERVIDOR = "https://inventarioncc.infinityfreeapp.com/"
+SERVIDOR = "http://localhost/"
 
 URL_ANIMES_VISTOS = f"{SERVIDOR}Anime/Emision/?faltantes=&accion=HOY"
 

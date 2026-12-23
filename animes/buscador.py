@@ -91,14 +91,20 @@ def extraer_nombres_anime(url, download_dir, max_reintentos=3, retornar_none_si_
 
             for fila in filas_pendientes:
                 try:
-                    # NOMBRE DEL ANIME
+                    # NOMBRE DEL ANIME Y LINK (compatible con texto plano y con <a>)
                     elemento_nombre = fila.find_element(
                         By.CSS_SELECTOR, "td.fw-500"
                     )
-                    nombre = driver.execute_script(
-                        "return arguments[0].childNodes[0].textContent.trim();",
-                        elemento_nombre,
-                    )
+                    enlaces = elemento_nombre.find_elements(By.TAG_NAME, "a")
+                    if enlaces:
+                        nombre = enlaces[0].text.strip()
+                        link = enlaces[0].get_attribute("href") or ""
+                    else:
+                        nombre = driver.execute_script(
+                            "return arguments[0].childNodes[0].textContent.trim();",
+                            elemento_nombre,
+                        )
+                        link = ""
 
                     if not nombre:
                         continue
@@ -135,6 +141,7 @@ def extraer_nombres_anime(url, download_dir, max_reintentos=3, retornar_none_si_
 
                     anime = {
                         "nombre": nombre,
+                        "link": link,
                         "episodio_actual": episodio_actual,
                         "episodios_totales": episodios_totales,
                         "pendientes": pendientes,

@@ -18,7 +18,6 @@ from datetime import datetime
 import json
 
 
-
 # pruebas_tioanime.py
 
 
@@ -548,7 +547,9 @@ def buscar_episodio(driver, url_anime, numero_episodio_buscado, max_intentos=3):
 
 
 # Servidores permitidos/prioritarios (puedes ajustar esta lista)
-SERVIDORES_ACEPTADOS = ["mega", "mediafire", "voe", "mixdrop", "mp4upload", "gofile"]
+SERVIDORES_ACEPTADOS = ["mega", "mediafire",
+                        "voe", "mixdrop", "mp4upload", "gofile"]
+
 
 def obtener_y_filtrar_servidores(
     driver, url_episodio, servidores_permitidos=None
@@ -558,7 +559,8 @@ def obtener_y_filtrar_servidores(
         servidores_permitidos = SERVIDORES_ACEPTADOS
 
     # 1. Extraer todos los servidores presentes en la página del episodio
-    todos_los_servidores = buscar_enlace_descarga_y_actualizar(driver, url_episodio)
+    todos_los_servidores = buscar_enlace_descarga_y_actualizar(
+        driver, url_episodio)
 
     if not todos_los_servidores:
         logging.warning(
@@ -601,33 +603,44 @@ def buscar_videos_animeflv(driver, url, animes):
         titulo_encontrado = None  # título REAL que mostró la web (evidencia)
 
         # ---------------------------------------------
-        # 1. Buscar en página principal
+        # 0. ¿Es un link directo al perfil del anime (/anime/...)?
         # ---------------------------------------------
-        resultado_principal = buscar_pagina_principal(driver, url, anime)
+        es_link_directo = "/anime/" in (url or "").lower()
 
-        if resultado_principal:
-            # Si se encontró en la principal, extraemos la URL del primer resultado
-            url_episodio = resultado_principal[0].get("enlace")
-            titulo_encontrado = resultado_principal[0].get("nombre")
-            logging.info(
-                f"✅ Encontrado en página principal: {url_episodio}"
-            )
+        if es_link_directo:
+            logging.info(f"🔗 URL directa de perfil detectada: {url}")
+            url_anime = url
+        else:
+            # ---------------------------------------------
+            # 1. Buscar en página principal
+            # ---------------------------------------------
+            resultado_principal = buscar_pagina_principal(driver, url, anime)
+
+            if resultado_principal:
+                url_episodio = resultado_principal[0].get("enlace")
+                titulo_encontrado = resultado_principal[0].get("nombre")
+                logging.info(
+                    f"✅ Encontrado en página principal: {url_episodio}"
+                )
+
+            url_anime = None
 
         # --------------------------------------------------
-        # 2. Buscar página específica del anime (si no estaba en la principal)
+        # 2. Buscar en el perfil del anime (si no estaba en la principal o si era link directo)
         # --------------------------------------------------
         if not url_episodio:
-            logging.info(
-                "ℹ️ No encontrado en página principal. Buscando en perfil del anime..."
-            )
-            url_anime = buscar_y_obtener_url_anime(driver, nombre)
+            if not url_anime:
+                logging.info(
+                    "ℹ️ No encontrado en página principal. Buscando en perfil del anime..."
+                )
+                url_anime = buscar_y_obtener_url_anime(driver, nombre)
 
-            # El buscador de la web devuelve el "primer resultado" sin verificar:
-            # si no es el anime buscado (otra serie/temporada), se descarta.
-            if url_anime and not validar_url_perfil(url_anime, nombre):
-                logging.error(
-                    f"🚫 El primer resultado de la búsqueda ({url_anime}) NO coincide con '{nombre}'. Se descarta.")
-                url_anime = None
+                # El buscador de la web devuelve el "primer resultado" sin verificar:
+                # si no es el anime buscado (otra serie/temporada), se descarta.
+                if url_anime and not validar_url_perfil(url_anime, nombre):
+                    logging.error(
+                        f"🚫 El primer resultado de la búsqueda ({url_anime}) NO coincide con '{nombre}'. Se descarta.")
+                    url_anime = None
 
             ultimo = obtener_ultimo_episodio(driver, url_anime)
 
@@ -725,6 +738,7 @@ def buscar_videos_animeflv(driver, url, animes):
             )
 
     return resultados
+
 
 '''
 if __name__ == "__main__":

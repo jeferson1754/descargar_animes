@@ -60,7 +60,8 @@ def ejecutar_opcion_2():
             DOWNLOAD_DIR) else DOWNLOAD_DIR_2
         print(f"📁 Usando directorio: {download_dir}")
 
-        url = f"{SERVIDOR}Anime/Emision/descargar.php?faltantes=&accion=HOY"
+        #url = f"{SERVIDOR}Anime/Emision/descargar.php?faltantes=&accion=HOY"
+        url = f"{SERVIDOR}Anime/Emision/pendientes.php?borrar=&accion=HOY"
         logging.info(
             "--- AUTOMÁTICO: BÚSQUEDA DE ANIMES PENDIENTES/FALTANTES (OPCIÓN 2) ---")
 

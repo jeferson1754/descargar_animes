@@ -2182,6 +2182,7 @@ def flujo_descarga_animes(file_name, download_dir):
 
     for item in datos_crudos:
         nombre = item.get("nombre")
+        link = item.get("link", "")
         episodio_actual = item.get("episodio_actual", 0)
         pendientes = item.get("pendientes", 0)
 
@@ -2189,6 +2190,7 @@ def flujo_descarga_animes(file_name, download_dir):
             for i in range(1, pendientes + 1):
                 animes_a_expandir.append({
                     "nombre": nombre,
+                    "link": link,
                     "episodio_buscado": episodio_actual + i
                 })
         else:
@@ -2292,6 +2294,7 @@ def flujo_descarga_animes(file_name, download_dir):
     for anime_obj in por_buscar:
         nombre_a = anime_obj.get("nombre")
         ep_a = anime_obj.get("episodio_buscado", anime_obj.get("episodio_actual"))
+        link_directo = str(anime_obj.get("link", "")).strip()
 
         # Se excluyen las fuentes que ya fallaron para ESTE episodio
         previas = _unir_fuentes(
@@ -2299,13 +2302,37 @@ def flujo_descarga_animes(file_name, download_dir):
             cargar_fuentes_fallidas(nombre_a, ep_a),
         )
 
+        fuentes_a_usar = FUENTES_ANIME
+       # Si el anime trae un link directo (desde pendientes/peliculas),
+        # se crea una fuente temporal apuntando directo a esa URL.
+        # Si trae link directo, buscamos si alguna fuente en FUENTES_ANIME coincide con ese dominio
+        if link_directo:
+            netloc = urlparse(link_directo).netloc.lower()
+            # Quita www., vww., ww1., ww2., ww3., etc. -> queda "animeflv.one"
+            dominio_link = re.sub(r"^(v?ww\d*\.)", "", netloc)
+
+            coincidentes = [
+                {**f, "url": link_directo}
+                for f in FUENTES_ANIME
+                if dominio_link and dominio_link in f["url"].lower()
+            ]
+            if coincidentes:
+                logging.info(f"🔗 Link directo coincide con {coincidentes[0]['nombre']}: {link_directo}")
+                resto = [f for f in FUENTES_ANIME if f["nombre"] != coincidentes[0]["nombre"]]
+                fuentes_a_usar = coincidentes + resto
+            else:
+                logging.warning(
+                    f"⚠️ El link directo '{link_directo}' ({dominio_link}) no tiene scraper registrado en FUENTES_ANIME. "
+                    f"Se buscará en las fuentes normales."
+                )
+
         encontrados_anime = buscar_en_fuentes(
             [anime_obj],
-            FUENTES_ANIME,
+            fuentes_a_usar,
             excluir_fuente=previas or None,
             download_dir=download_dir
         )
-
+        
         for v in encontrados_anime:
             v["fuentes_fallidas"] = ", ".join(previas)
 

@@ -1,4 +1,4 @@
-#from config import DOWNLOAD_DIR
+# from config import DOWNLOAD_DIR
 from utilidades.navegador import configurar_navegador
 import re
 import logging
@@ -51,7 +51,7 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
 
     intentos = 0
     html_contenido = None
-    
+
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
@@ -60,11 +60,11 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
         try:
             print(f"🌐 Conectando a la URL mediante requests: {url}")
             response = requests.get(url, headers=headers, timeout=15)
-            
+
             tomar_captura_express(
-                url=url, 
-                nombre_fuente="JKanime", 
-                nombre_anime=animes["nombre"], 
+                url=url,
+                nombre_fuente="JKanime",
+                nombre_anime=animes["nombre"],
                 episodio=animes["episodio_buscado"]
             )
 
@@ -72,10 +72,12 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
                 html_contenido = response.text
                 break
             else:
-                print(f"⚠️ Código de estado HTTP inesperado: {response.status_code}")
+                print(
+                    f"⚠️ Código de estado HTTP inesperado: {response.status_code}")
         except Exception as e:
-            print(f"⚠️ Error al conectar con requests (Intento {intentos + 1}/{max_intentos}): {e}")
-        
+            print(
+                f"⚠️ Error al conectar con requests (Intento {intentos + 1}/{max_intentos}): {e}")
+
         intentos += 1
         if intentos < max_intentos:
             time.sleep(3)
@@ -89,7 +91,8 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
     # Parsear el HTML con BeautifulSoup
     soup = BeautifulSoup(html_contenido, 'html.parser')
     tarjetas = soup.select("div.card")
-    print(f"🔍 Total de tarjetas 'div.card' encontradas en el HTML: {len(tarjetas)}")
+    print(
+        f"🔍 Total de tarjetas 'div.card' encontradas en el HTML: {len(tarjetas)}")
 
     if len(tarjetas) == 0:
         print("⚠️ Advertencia: No se encontraron elementos 'div.card'.")
@@ -102,7 +105,7 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
             enlace_tag = tarjeta.select_one("a[href]")
             if not enlace_tag:
                 continue
-            
+
             href = enlace_tag.get("href")
             url_completa = urljoin(url, href)
 
@@ -171,6 +174,7 @@ def buscar_pagina_principal(url, animes, max_intentos=3):
             continue
 
     return videos_encontrados
+
 
 def buscar_boton_descarga(driver, video_url):
     try:
@@ -281,21 +285,24 @@ def buscar_enlace_descarga_y_actualizar(driver, videos_encontrados):
 
     return videos_con_descarga
 
+
 # Servidores permitidos/prioritarios (puedes ajustar esta lista)
-SERVIDORES_ACEPTADOS = ["mega", "mediafire", "voe", "mixdrop", "mp4upload", "gofile"]
+SERVIDORES_ACEPTADOS = ["mega", "mediafire",
+                        "voe", "mixdrop", "mp4upload", "gofile"]
 
 
 def buscar_videos_jkanime(driver, url, animes):
-
     """
-    Coordina la búsqueda en Jkanime.
+    Coordina la búsqueda en Jkanime (soporta portada y link directo de perfil).
     """
     logging.info(f"🔍 Buscando videos en: {url}")
 
     resultados = []
 
-    for anime in animes:
+    # En JKanime la portada es "https://jkanime.net/" y un perfil es "https://jkanime.net/<slug>/"
+    es_link_directo = url.rstrip("/") != URL_TIOANIME.rstrip("/")
 
+    for anime in animes:
         nombre_anime = anime['nombre']
         episodio_buscado = anime['episodio_buscado']
 
@@ -304,15 +311,32 @@ def buscar_videos_jkanime(driver, url, animes):
         logging.info(f"🎯 Episodio buscado: {episodio_buscado}")
         logging.info("=" * 60)
 
-
         # ---------------------------------------------
-        # 1. Buscar en página principal
+        # 0. ¿Es un link directo al perfil del anime?
         # ---------------------------------------------
+        if es_link_directo:
+            url_limpia = url.rstrip("/")
+            # Si ya viene con el número de episodio al final (ej. /slug/1), la usa tal cual;
+            # si es el perfil (ej. /slug), le añade el episodio buscado.
+            if re.search(rf"/{episodio_buscado}$", url_limpia):
+                url_ep_directa = f"{url_limpia}/"
+            else:
+                url_ep_directa = f"{url_limpia}/{episodio_buscado}/"
 
-        resultado = buscar_pagina_principal(
-            url,
-            anime
-        )
+            logging.info(
+                f"🔗 URL directa detectada en JKanime: {url_ep_directa}")
+            resultado = [{
+                "nombre": nombre_anime,
+                "nombre_anime": nombre_anime,
+                "enlace": url_ep_directa,
+                "episodio": episodio_buscado,
+                "episodio_buscado": episodio_buscado,
+            }]
+        else:
+            # ---------------------------------------------
+            # 1. Buscar en página principal
+            # ---------------------------------------------
+            resultado = buscar_pagina_principal(url, anime)
 
         if resultado:
             for item in resultado:
@@ -326,8 +350,7 @@ def buscar_videos_jkanime(driver, url, animes):
                     if d.get('servidor', '').lower() in SERVIDORES_ACEPTADOS
                 ] if links_descarga else []
 
-                # Ordenar por prioridad (mega primero, etc.) para que, si uno falla,
-                # se pruebe el siguiente servidor de ESTA misma fuente
+                # Ordenar por prioridad (mega primero, etc.)
                 descargas_filtradas.sort(
                     key=lambda d: SERVIDORES_ACEPTADOS.index(
                         d.get('servidor', '').lower())
@@ -338,14 +361,14 @@ def buscar_videos_jkanime(driver, url, animes):
 
                 for servidor_prioritario in SERVIDORES_ACEPTADOS:
                     enlace_encontrado = next(
-                        (d['enlace'] for d in descargas_filtradas if d.get('servidor', '').lower() == servidor_prioritario),
+                        (d['enlace'] for d in descargas_filtradas if d.get(
+                            'servidor', '').lower() == servidor_prioritario),
                         None
                     )
                     if enlace_encontrado:
                         enlace_principal = enlace_encontrado
                         break
 
-                # Estructura limpia compatible con tu función de nube
                 item_estructurado = {
                     "nombre": item.get('nombre', nombre_anime),
                     "nombre_anime": nombre_anime,
@@ -353,12 +376,8 @@ def buscar_videos_jkanime(driver, url, animes):
                     "episodio": item.get('episodio', episodio_buscado),
                     "episodio_buscado": episodio_buscado,
                     "fuente": "JKAnime",
-                    # <--- Aquí va el enlace seleccionado automáticamente
                     "link_descarga": enlace_principal,
-                    # Todos los servidores aceptados (ordenados) para poder
-                    # validarlos uno a uno y usar el siguiente si uno falla
                     "servidores": descargas_filtradas,
-                    # Título REAL que mostró la web (evidencia para validar)
                     "titulo_encontrado": item.get('nombre'),
                 }
 
@@ -366,7 +385,6 @@ def buscar_videos_jkanime(driver, url, animes):
         else:
             logging.info(
                 f"ℹ️ No encontrado en página principal: {nombre_anime}")
-
 
     return resultados
 
