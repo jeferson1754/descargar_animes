@@ -139,9 +139,17 @@ def extraer_nombres_anime(url, download_dir, max_reintentos=3, retornar_none_si_
                     )
                     episodio_buscado = episodio_actual + 1
 
+                    # ORIGEN / TIPO (Emision, Ciclo o Pelicula)
+                    origen = (fila.get_attribute("data-origen") or "").strip() or "Emision"
+
+                    # Respaldo: si el nombre o el link indican película, clasificar como Pelicula
+                    if re.search(r"\b(movie|pelicula|película)\b", f"{nombre} {link}", re.IGNORECASE):
+                        origen = "Pelicula"
+
                     anime = {
                         "nombre": nombre,
                         "link": link,
+                        "origen": origen,
                         "episodio_actual": episodio_actual,
                         "episodios_totales": episodios_totales,
                         "pendientes": pendientes,
@@ -230,9 +238,11 @@ def buscar_en_fuentes(animes, fuentes, excluir_fuente=None, download_dir=None):
 
         nombre = anime.get("nombre")
         episodio_buscado = anime.get("episodio_buscado")
+        link_directo = str(anime.get("link", "")).strip()
+        origen = str(anime.get("origen", "")).strip() or "Emision"
 
         logging.info("\n" + "=" * 60)
-        logging.info(f"🔎 Buscando: {nombre}")
+        logging.info(f"🔎 Buscando: {nombre} [{origen}]")
         logging.info(f"🎯 Episodio: {episodio_buscado}")
         logging.info("=" * 60)
 
@@ -267,6 +277,12 @@ def buscar_en_fuentes(animes, fuentes, excluir_fuente=None, download_dir=None):
                     [anime]
                 )
 
+                # Validar si esta fuente se abrió usando el link directo del anime
+                es_link_directo = (
+                    bool(link_directo)
+                    and link_directo.rstrip("/") == url_fuente.rstrip("/")
+                )
+
                 # Validar que cada resultado sea realmente el anime, la
                 # temporada y el episodio buscados (evita "Ao no Hashi" por
                 # "Ao no Hako", o el capítulo de otra temporada).
@@ -274,6 +290,17 @@ def buscar_en_fuentes(animes, fuentes, excluir_fuente=None, download_dir=None):
 
                 for video in videos or []:
                     video["fuente"] = nombre_fuente
+                    video["origen"] = origen
+                    video["es_link_directo"] = es_link_directo
+
+                    # Si vino de un link directo configurado en la BD,
+                    # no se descarta por diferencias en el slug de la URL
+                    if es_link_directo:
+                        logging.info(
+                            f"🔗 {nombre_fuente}: resultado aceptado por link directo ({origen})."
+                        )
+                        videos_validos.append(video)
+                        continue
 
                     coincide, motivo = validar_coincidencia_anime(
                         video, nombre, episodio_buscado
@@ -287,7 +314,7 @@ def buscar_en_fuentes(animes, fuentes, excluir_fuente=None, download_dir=None):
                         )
 
                 if videos_validos:
-                    logging.info(f"✅ Encontrado en {nombre_fuente}")
+                    logging.info(f"✅ Encontrado en {nombre_fuente} [{origen}]")
                     resultados.extend(videos_validos)
                     encontrado = True
                     break
@@ -308,6 +335,6 @@ def buscar_en_fuentes(animes, fuentes, excluir_fuente=None, download_dir=None):
 
         if not encontrado:
             logging.error(
-                f"❌ No se encontró {nombre} episodio {episodio_buscado}")
+                f"❌ No se encontró {nombre} [{origen}] episodio {episodio_buscado}")
 
     return resultados

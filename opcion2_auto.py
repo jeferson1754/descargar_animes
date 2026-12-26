@@ -60,12 +60,35 @@ def ejecutar_opcion_2():
             DOWNLOAD_DIR) else DOWNLOAD_DIR_2
         print(f"📁 Usando directorio: {download_dir}")
 
-        #url = f"{SERVIDOR}Anime/Emision/descargar.php?faltantes=&accion=HOY"
-        url = f"{SERVIDOR}Anime/Emision/pendientes.php?borrar=&accion=HOY"
-        logging.info(
-            "--- AUTOMÁTICO: BÚSQUEDA DE ANIMES PENDIENTES/FALTANTES (OPCIÓN 2) ---")
+        url_emision = f"{SERVIDOR}Anime/Emision/descargar.php?faltantes=&accion=HOY"
+        url_ciclo = f"{SERVIDOR}Anime/Emision/pendientes.php?borrar=&accion=HOY"
 
-        nombres_anime = extraer_nombres_anime(url, download_dir)
+        logging.info(
+            "--- AUTOMÁTICO: BÚSQUEDA DE ANIMES EMISIÓN + CICLO (OPCIÓN 2) ---")
+
+        # 1. Extraer animes en EMISIÓN
+        animes_emision = extraer_nombres_anime(url_emision, download_dir) or []
+        for a in animes_emision:
+            a["origen"] = "Emision"
+            
+        # 2. Extraer anime pendiente (Ciclo) o película (Pelicula)
+        animes_ciclo = extraer_nombres_anime(url_ciclo, download_dir) or []
+        for a in animes_ciclo:
+            if not a.get("origen") or a["origen"] == "Emision":
+                a["origen"] = "Ciclo"
+
+        # 3. Unir ambas listas evitando duplicados
+        nombres_anime = []
+        vistos = set()
+
+        for a in animes_emision + animes_ciclo:
+            clave = (
+                str(a.get("nombre", "")).strip().lower(),
+                str(a.get("episodio_buscado", "")).strip(),
+            )
+            if clave not in vistos:
+                vistos.add(clave)
+                nombres_anime.append(a)
 
         if not nombres_anime:
             logging.error("❌ No se encontraron animes para procesar.")
@@ -80,9 +103,8 @@ def ejecutar_opcion_2():
             # AGREGAR ESTO: Inyectar animes de Sheets que requieran "Cambiar Fuente" si no venían en la web
             for item in animes_previos_sheets:
                 if item.get("estado", "").upper() == "CAMBIAR FUENTE":
-                    # Verificar si ya estaba en la lista extraída de la web
                     ya_en_lista = any(
-                        n["nombre"].lower() == item["nombre"].lower() 
+                        n["nombre"].lower() == item["nombre"].lower()
                         for n in nombres_anime
                     )
                     if not ya_en_lista:
@@ -90,7 +112,8 @@ def ejecutar_opcion_2():
                             "nombre": item["nombre"],
                             "episodio_actual": int(item["episodio"]) - 1 if item["episodio"].isdigit() else 0,
                             "pendientes": 1,
-                            "episodio_buscado": int(item["episodio"]) if item["episodio"].isdigit() else 1
+                            "episodio_buscado": int(item["episodio"]) if item["episodio"].isdigit() else 1,
+                            "origen": item.get("origen", "Emision"),
                         })
 
         archivo_animes = "resultados_anime.txt"

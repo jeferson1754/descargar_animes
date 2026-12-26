@@ -7,6 +7,7 @@ from utilidades.archivos import extraer_episodio_archivo
 from datetime import datetime
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
+from utilidades.navegador import configurar_navegador
 
 def normalizar_nombre(nombre):
     """
@@ -142,33 +143,24 @@ def comparar_descargas(
     return animes_no_descargados
 
 
-def tomar_captura_express(url, nombre_fuente, nombre_anime="", episodio=""):
+def tomar_captura_express(url, nombre_fuente, nombre_anime="", episodio="", download_dir=None):
     """
-    Crea un driver temporal en modo headless, navega a la URL,
+    Crea un driver temporal reutilizando configurar_navegador(), navega a la URL,
     guarda una captura de pantalla y cierra el navegador inmediatamente.
     """
     CARPETA_DEBUG = "debug_screenshots"
     os.makedirs(CARPETA_DEBUG, exist_ok=True)
 
-    # Configuración del navegador temporal en modo headless (invisible)
-    options = Options()
-    
-    # 🛠️ IMPORTANTE: Indicar explícitamente dónde está instalado Google Chrome en Linux/Docker
-    options.binary_location = "/usr/bin/google-chrome"
-
-    options.add_argument("--headless=new")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")  # Vital para contenedores Docker con memoria compartida limitada
-    options.add_argument("--window-size=1920,1080")
-    options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-
     driver = None
     try:
         logging.info(f"📸 Generando captura express para {nombre_fuente}...")
-        driver = webdriver.Chrome(options=options)
+        driver = configurar_navegador(download_dir or os.path.abspath(CARPETA_DEBUG))
+
+        if driver is None:
+            logging.error(f"⚠️ No se pudo iniciar el navegador para captura en {nombre_fuente}.")
+            return None
+
         driver.get(url)
-        
         time.sleep(3)
 
         # Formatear el nombre del archivo
@@ -189,6 +181,8 @@ def tomar_captura_express(url, nombre_fuente, nombre_anime="", episodio=""):
         return None
 
     finally:
-        # Garantiza el cierre del navegador incluso si ocurre un error
         if driver:
-            driver.quit()
+            try:
+                driver.quit()
+            except Exception:
+                pass

@@ -25,11 +25,12 @@ ENCABEZADOS_ANIMES = [
     "Fuentes Fallidas", "Fecha Detección",
     "Fecha Actualización", "Fecha Descarga", "Estado",
     "Modelo Gemini", "Detalle Gemini", "Fecha Procesamiento Gemini",
-    "Evaluación Gemini",   # la escribe el bot de Telegram (Apps Script), no Python
-    "Archivo",             # ruta relativa del video descargado (para borrar al marcar Visto)
+    "Evaluación Gemini",   # M (índice 12)
+    "Archivo",             # N (índice 13)
+    "Origen",              # O (índice 14) -> "Emision" o "Ciclo"
 ]
-NUM_COLUMNAS_ANIMES = len(ENCABEZADOS_ANIMES)   # 14
-RANGO_ANIMES = "Animes!A:N"
+NUM_COLUMNAS_ANIMES = len(ENCABEZADOS_ANIMES)   # 15
+RANGO_ANIMES = "Animes!A:O"
 
 # Lista global para acumular los logs si deseas volcar logs a Sheets
 logs_acumulados_sheets = []
@@ -176,6 +177,7 @@ def leer_animes_pendientes(sheet_service):
                 fecha_gemini = fila[11].strip() if len(fila) > 11 else ""
                 evaluacion_gemini = fila[12].strip() if len(fila) > 12 else ""
                 archivo = fila[13].strip() if len(fila) > 13 else ""
+                origen = fila[14].strip() if len(fila) > 14 else "Emision"
 
                 # Filtrar solo si el estado es 'Pendiente' o 'Cambiar Fuente'
 
@@ -193,7 +195,8 @@ def leer_animes_pendientes(sheet_service):
                     "detalle_gemini": detalle_gemini,
                     "fecha_gemini": fecha_gemini,
                     "evaluacion_gemini": evaluacion_gemini,
-                    "archivo": archivo
+                    "archivo": archivo,
+                    "origen": origen
                 })
 
         logging.info(
@@ -242,6 +245,11 @@ def guardar_y_actualizar_historial_sheets(sheet_service, resultados_animes):
             (str(f[0]).strip().lower(), str(f[1]).strip()): f[13]
             for f in filas_antiguas
         }
+        
+        origen_previo = {
+            (str(f[0]).strip().lower(), str(f[1]).strip()): f[14]
+            for f in filas_antiguas
+        }
 
         tiempo_actual = datetime.now().strftime("%Y-%m-%d %H:%M")
 
@@ -268,6 +276,7 @@ def guardar_y_actualizar_historial_sheets(sheet_service, resultados_animes):
             fecha_g = anime.get("fecha_gemini") or previo[2]
             evaluacion_g = anime.get("evaluacion_gemini") or previo[3]
             archivo_g = anime.get("archivo") or archivo_previo.get(clave_fila, "")
+            origen_g = anime.get("origen") or origen_previo.get(clave_fila, "") or "Emision"
 
             filas_nuevas.append([
                 nombre_anime,
@@ -283,7 +292,8 @@ def guardar_y_actualizar_historial_sheets(sheet_service, resultados_animes):
                 detalle_g,
                 fecha_g,
                 evaluacion_g,
-                archivo_g
+                archivo_g,
+                origen_g
             ])
             # Clave única para identificar duplicados: (nombre_lowercase, episodio_string)
             claves_nuevas.add(
@@ -357,7 +367,7 @@ def guardar_y_actualizar_historial_sheets(sheet_service, resultados_animes):
             f"{cadena_pendientes}"
         )
 
-        enviar_mensaje_telegram(mensaje)
+        #enviar_mensaje_telegram(mensaje)
         return True
 
     except Exception as e:
@@ -377,7 +387,8 @@ def actualizar_estado_google_sheets(
     fuentes_fallidas=None,
     fecha_actualizacion=None,
     crear_si_no_existe=True,
-    archivo=None
+    archivo=None,
+    origen=None
 ):
     """
     Busca y actualiza un registro existente. Si no existe y crear_si_no_existe=True,
@@ -388,7 +399,7 @@ def actualizar_estado_google_sheets(
         return False
 
     try:
-        rango_lectura = f"{nombre_hoja}!A:N"
+        rango_lectura = f"{nombre_hoja}!A:O"
         resultado_lectura = sheet_service.spreadsheets().values().get(
             spreadsheetId=SPREADSHEET_ID,
             range=rango_lectura
@@ -433,7 +444,8 @@ def actualizar_estado_google_sheets(
                     f_desc,         # Fecha Descarga
                     str(nuevo_estado),
                     "", "", "", "",  # Modelo / Detalle / Fecha Gemini / Evaluación
-                    str(archivo or "")
+                    str(archivo or ""),
+                    str(origen or "")
                 ]
 
                 sheet_service.spreadsheets().values().append(
@@ -465,6 +477,8 @@ def actualizar_estado_google_sheets(
             fila_actual[4] = str(fuentes_fallidas)
         if archivo is not None:
             fila_actual[13] = str(archivo)
+        if origen is not None:
+            fila_actual[14] = str(origen)
 
         # 🟢 CAMBIO 2: Solo actualiza Fecha Actualización (índice 6) si se pasa explícitamente.
         # Si fecha_actualizacion es None, se MANTIENE intacto lo que ya había en el Sheet.
@@ -477,7 +491,7 @@ def actualizar_estado_google_sheets(
 
         fila_actual[8] = str(nuevo_estado)
 
-        celda_destino = f"{nombre_hoja}!A{fila_encontrada_num}:N{fila_encontrada_num}"
+        celda_destino = f"{nombre_hoja}!A{fila_encontrada_num}:O{fila_encontrada_num}"
 
         sheet_service.spreadsheets().values().update(
             spreadsheetId=SPREADSHEET_ID,
@@ -613,6 +627,8 @@ def verificar_animes_desaparecidos(
     actualizaciones_realizadas = 0
 
     for item in animes_registrados_sheets:
+        if str(item.get("origen", "")).strip().lower() in ("ciclo", "pelicula"):
+            continue
         if item.get("estado", "").strip().lower() in objetivos:
             nombre_sheet = str(item.get("nombre", "")).strip().lower()
             episodio_sheet = str(item.get("episodio", "")).strip()

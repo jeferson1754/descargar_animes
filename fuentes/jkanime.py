@@ -331,6 +331,7 @@ def buscar_videos_jkanime(driver, url, animes):
                 "enlace": url_ep_directa,
                 "episodio": episodio_buscado,
                 "episodio_buscado": episodio_buscado,
+                "es_link_directo": es_link_directo
             }]
         else:
             # ---------------------------------------------
@@ -379,6 +380,7 @@ def buscar_videos_jkanime(driver, url, animes):
                     "link_descarga": enlace_principal,
                     "servidores": descargas_filtradas,
                     "titulo_encontrado": item.get('nombre'),
+                    "es_link_directo": es_link_directo,
                 }
 
                 resultados.append(item_estructurado)

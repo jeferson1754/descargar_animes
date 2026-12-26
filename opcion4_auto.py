@@ -51,7 +51,7 @@ def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
         if actualizados > 0:
             registros_sheets = leer_animes_pendientes(sheet_service)
 
-# 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
+    # 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
     # de cualquier episodio que hayas aprobado en Google Sheets ('OP bien' / 'ED bien')
     try:
         base_path = Path(download_dir)
@@ -107,11 +107,12 @@ def ejecutar_opcion_4():
 
         ejecucion_recortador()
 
-        if sheet_service:
-            guardar_logs_en_sheets(sheet_service)
             
         _sincronizar_y_limpiar_vistos(download_dir, sheet_service)
         limpiar_carpetas_fechas_vacias(download_dir)
+        
+        if sheet_service:
+            guardar_logs_en_sheets(sheet_service)
 
         # Un único mensaje de cierre según el resultado
         if se_descargaron_archivos:

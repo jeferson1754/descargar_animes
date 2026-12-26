@@ -752,6 +752,15 @@ def get_marks(
     marks = {"op": None, "ed": None}
     detail = {"model": None, "reason": None, "intentos": []}
 
+    # Detectar carpeta de origen (Peliculas o Pendientes)
+    try:
+        carpetas_padre = [p.lower() for p in src.relative_to(cache_path.parent).parts[:-1]]
+    except ValueError:
+        carpetas_padre = [p.lower() for p in src.parts[:-1]]
+
+    es_pelicula = "peliculas" in carpetas_padre
+    es_pendiente = "pendientes" in carpetas_padre
+
     # 1. Revisar caché local
     if not forzar_gemini and gkey in cache["marks"]:
         entry = cache["marks"][gkey]
@@ -764,7 +773,8 @@ def get_marks(
                 "  La caché de este episodio no tiene marcas válidas; se consulta de nuevo.")
 
     # 2. Intentar coincidencia por huella de audio local (0 tokens de IA)
-    if not forzar_gemini and not (marks["op"] or marks["ed"]):
+    #    En Peliculas se omite porque no tienen OP/ED repetidos de otros episodios.
+    if not forzar_gemini and not es_pelicula and not (marks["op"] or marks["ed"]):
         ubic = ubicacion_sheets or _ubicar_episodio(src, cache_path.parent)
         motivo_sin_audio = None
 
@@ -829,15 +839,40 @@ def get_marks(
                 f"📁 {src.relative_to(cache_path.parent)}\n"
                 f"❗ Motivo: {motivo_sin_audio}"
             )
+    elif es_pelicula and not (marks["op"] or marks["ed"]):
+        log.info("  🎬 Película detectada: se omite Audio-Ref y se consulta Gemini directamente.")
 
     # 3. Consultar Gemini si no hubo caché ni coincidencia por audio
     if not (marks["op"] or marks["ed"]):
+        modelos_a_usar = modelos_permitidos
+        if modelos_a_usar is None and es_pendiente:
+            # Revisar si ya tiene ambas referencias .wav guardadas
+            tiene_ambas_refs = False
+            ubic_tmp = ubicacion_sheets or _ubicar_episodio(src, cache_path.parent)
+            if ubic_tmp:
+                carpeta_ref_tmp = (cache_path.parent / REFS_DIRNAME) / _slug_anime(ubic_tmp[0])
+                tiene_ambas_refs = (
+                    (carpeta_ref_tmp / "op_ref.wav").is_file()
+                    and (carpeta_ref_tmp / "ed_ref.wav").is_file()
+                )
+
+            if tiene_ambas_refs:
+                # Ya existen referencias, solo falló la similitud en este episodio: ahorra cuota con lite
+                modelos_lite = [m for m in MODELOS_FALLBACK if "lite" in m.lower()]
+                modelos_resto = [m for m in MODELOS_FALLBACK if "lite" not in m.lower()]
+                modelos_a_usar = modelos_lite + modelos_resto
+                log.info("  💡 Pendiente con referencias (fallo puntual): priorizando modelos lite (%s).",
+                         ", ".join(modelos_lite))
+            else:
+                # Episodio semilla (faltan OP y/o ED): usa el modelo principal para mejor precisión
+                log.info("  🌱 Episodio semilla de Pendiente (sin refs completas): usando modelos principales.")
+
         log.info("  Consultando Gemini para detectar OP/ED...")
         meta: dict = {}
         try:
             raw = gemini_marks(
                 src, duration, args.threads, args.gemini_model, meta,
-                modelos_permitidos=modelos_permitidos,
+                modelos_permitidos=modelos_a_usar,
             )
         except Exception as e:
             log.error("  Gemini falló: %s", e)
@@ -885,7 +920,6 @@ def get_marks(
     if marks["op"] or marks["ed"]:
         return marks, "Gemini", detail
     return marks, "none", detail
-
 
 def unique_path(p: Path) -> Path:
     if not p.exists():
@@ -1170,6 +1204,7 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
     (de hoy o de días anteriores) y que hayan sido procesados con un modelo Gemini
     inferior a 3.6 se reprocesan desde 'originales/' exigiendo un modelo estrictamente
     superior y reemplazando el procesado anterior.
+    Se omiten los de origen 'Ciclo' (Pendientes) para ahorrar cuota.
     """
     filas = _leer_filas_sheets(forzar_recarga=True)
     if not filas:
@@ -1181,6 +1216,10 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
     vistos = set()
 
     for item in filas:
+        # Ahorro de cuota: no reprocesar animes de Ciclo/Pendientes a las 19:00
+        if str(item.get("origen", "")).strip().lower() == "ciclo":
+            continue
+
         estado = str(item.get("estado", "")).strip().lower()
         if estado == "visto":
             continue
@@ -1236,7 +1275,6 @@ def reprocesar_inferiores_no_vistos(args, in_dir: Path, cache: dict, cache_path:
     log.info("♻️ Reproceso 19:00 terminado. Mejorados: %d | Sin mejora: %d | Errores: %d",
              ok, sin_mejora, err)
 
-
 def ejecucion_recortador() -> int:
     ap = argparse.ArgumentParser(
         description="Anime xN con OP/ED a velocidad normal.")
@@ -1288,7 +1326,7 @@ def ejecucion_recortador() -> int:
     cache = load_cache(cache_path)
 
     if not args.forzar:
-        if hora not in HORAS_EJECUCION:
+        if hora in HORAS_EJECUCION:
             log.info("⏰ Fuera de horario de recorte (solo 15:00 y 19:00). Hora actual: %02d:%02d.",
                      hora, ahora.minute)
             return 0

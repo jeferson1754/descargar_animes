@@ -8,14 +8,15 @@ import os
 # CARPETAS
 # ============================================================
 
-DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", "/app/descargas")
+DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", r"D:\Xampp\htdocs\descargar_animes\Descargas")
 
-DOWNLOAD_DIR_2 = r"C:\Users\jvargas\Phyton\Descargar_Animes\descargas"
+DOWNLOAD_DIR_2 = r"D:\Xampp\htdocs\descargar_animes\Descargas"
 
 #SERVIDOR = "https://inventarioncc.infinityfreeapp.com/"
-SERVIDOR = "http://localhost/"
+SERVIDOR = "http://localhost:8080/"
 
 URL_ANIMES_VISTOS = f"{SERVIDOR}Anime/Emision/?faltantes=&accion=HOY"
+URL_ANIMES_PENDIENTES = f"{SERVIDOR}Anime/Emision/pendientes.php"
 
 # ============================================================
 # FUENTES DE ANIME

@@ -9,11 +9,12 @@ import logging
 import html
 import re
 import json
+import unicodedata
 from urllib.parse import urlparse
 
 from utilidades.archivos import leer_nombres_desde_txt, guardar_resultados_videos_txt
 from utilidades.navegador import configurar_navegador
-from utilidades.limpieza import obtener_directorio_fecha
+from utilidades.limpieza import obtener_directorio_destino
 from animes.buscador import buscar_en_fuentes
 from config import FUENTES_ANIME, SERVIDOR
 from base_excel import obtener_conexion_google_sheets, guardar_y_actualizar_historial_sheets, leer_animes_pendientes, actualizar_estado_google_sheets, guardar_logs_en_sheets
@@ -78,6 +79,16 @@ def _es_temporal(nombre):
 def _es_video(nombre):
     return nombre.lower().endswith(EXTENSIONES_VIDEO)
 
+def _tiene_referencias_oped(download_dir, nombre_anime):
+    """True si ya existen op_ref.wav y ed_ref.wav para este anime."""
+    texto = unicodedata.normalize("NFKD", str(nombre_anime or ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c)).lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", texto).strip("_") or "anime"
+    carpeta = os.path.join(download_dir, "referencias_oped", slug)
+    return (
+        os.path.isfile(os.path.join(carpeta, "op_ref.wav"))
+        and os.path.isfile(os.path.join(carpeta, "ed_ref.wav"))
+    )
 
 def tomar_instantanea_carpeta(download_dir):
     """
@@ -1511,14 +1522,22 @@ def evaluar_video_de_fuente(driver, video, nombre_esperado, episodio_esperado, s
     """
     fuente = video.get("fuente", "Desconocida")
 
-    coincide, motivo = validar_coincidencia_anime(
-        video, nombre_esperado, episodio_esperado)
-    if not coincide:
-        logging.error(
-            f"🚫 '{fuente}' devolvió algo que NO coincide con "
-            f"'{nombre_esperado}' Ep {episodio_esperado}: {motivo}"
+    # Si vino de un link directo configurado en la BD,
+    # omitir la validación estricta del nombre/slug
+    if video.get("es_link_directo"):
+        logging.info(
+            f"🔗 '{fuente}': validación de nombre omitida por link directo "
+            f"({nombre_esperado} Ep {episodio_esperado})."
         )
-        return False, f"no coincide ({motivo})"
+    else:
+        coincide, motivo = validar_coincidencia_anime(
+            video, nombre_esperado, episodio_esperado)
+        if not coincide:
+            logging.error(
+                f"🚫 '{fuente}' devolvió algo que NO coincide con "
+                f"'{nombre_esperado}' Ep {episodio_esperado}: {motivo}"
+            )
+            return False, f"no coincide ({motivo})"
 
     # TioAnime entrega la página del episodio; hay que extraer el enlace de descarga.
     # Solo se sobrescribe link_descarga si realmente se encontró uno.
@@ -1538,7 +1557,6 @@ def evaluar_video_de_fuente(driver, video, nombre_esperado, episodio_esperado, s
 
     return False, "ningún servidor disponible"
 
-
 # ==========================================
 # ESCRITURA SEGURA EN SHEETS + MEMORIA DE FUENTES FALLIDAS
 # ==========================================
@@ -1554,9 +1572,9 @@ def _ahora():
 def actualizar_sheet(**kwargs):
     """
     Envoltorio de actualizar_estado_google_sheets:
-      - la fecha SIEMPRE viaja como texto 'YYYY-MM-DD HH:MM:SS' (si no se pasó, se pone la actual),
-      - nunca se envía un booleano como valor de celda (un True se vería como "TRUE"),
-      - deja en el log exactamente lo que se envía a la hoja.
+    - la fecha SIEMPRE viaja como texto 'YYYY-MM-DD HH:MM:SS' (si no se pasó, se pone la actual),
+    - nunca se envía un booleano como valor de celda (un True se vería como "TRUE"),
+    - deja en el log exactamente lo que se envía a la hoja.
     """
     kwargs.setdefault("nombre_hoja", "Animes")
 
@@ -1578,7 +1596,7 @@ def actualizar_sheet(**kwargs):
             logging.warning(
                 f"⚠️ Se descartó un booleano en '{clave}' para no escribir TRUE/FALSE en la hoja.")
             del kwargs[clave]
-        elif clave in ("nuevo_enlace", "nueva_fuente", "fuentes_fallidas", "nuevo_estado", "archivo") \
+        elif clave in ("nuevo_enlace", "nueva_fuente", "fuentes_fallidas", "nuevo_estado", "archivo", "origen") \
                 and valor is not None and not isinstance(valor, str):
             kwargs[clave] = str(valor)
 
@@ -1587,7 +1605,6 @@ def actualizar_sheet(**kwargs):
     logging.info(f"📝 Sheets ← {enviado}")
 
     return actualizar_estado_google_sheets(**kwargs)
-
 
 def _unir_fuentes(*listas):
     """Une listas (o cadenas 'A, B') de fuentes sin repetir (ignora mayúsculas), conservando el orden."""
@@ -2183,6 +2200,7 @@ def flujo_descarga_animes(file_name, download_dir):
     for item in datos_crudos:
         nombre = item.get("nombre")
         link = item.get("link", "")
+        origen = item.get("origen", "Emision")
         episodio_actual = item.get("episodio_actual", 0)
         pendientes = item.get("pendientes", 0)
 
@@ -2191,6 +2209,7 @@ def flujo_descarga_animes(file_name, download_dir):
                 animes_a_expandir.append({
                     "nombre": nombre,
                     "link": link,
+                    "origen": origen,
                     "episodio_buscado": episodio_actual + i
                 })
         else:
@@ -2402,6 +2421,7 @@ def _registrar_video_valido(sheet_service, video, nombre, episodio, fecha, fuent
             nuevo_estado="Pendiente",
             fecha_actualizacion=fecha,
             crear_si_no_existe=True,
+            origen=video.get("origen", "Emision"),  # <--- AGREGA ESTA LÍNEA
         )
         if fuentes_fallidas is not None:
             kwargs["fuentes_fallidas"] = fuentes_fallidas
@@ -2524,6 +2544,7 @@ def proceso_nube_buscar_y_guardar_sheets(download_dir, videos_encontrados, reset
             if v_alt:
                 v_alt["estado"] = "Pendiente"
                 v_alt["fuentes_fallidas"] = ", ".join(lista_excluidas)
+                v_alt["origen"] = video.get("origen", "Emision")
 
                 _registrar_video_valido(
                     sheet_service, v_alt, nombre_servidor, episodio_limpio,
@@ -2569,7 +2590,8 @@ def proceso_nube_buscar_y_guardar_sheets(download_dir, videos_encontrados, reset
                     fuentes_fallidas=cadena_final_fallidas,
                     nuevo_estado="Sin Fuentes",
                     fecha_actualizacion=fecha_ahora,
-                    crear_si_no_existe=True
+                    crear_si_no_existe=True,
+                    origen=video.get("origen", "Emision")
                 )
 
             _anotar(resumen, "sin_fuentes", nombre_servidor, episodio_limpio,
@@ -2711,7 +2733,8 @@ def procesar_descarga_video(video, driver_servidor, sheet_service, download_dir,
     nombre_esc = html.escape(str(nombre))
     episodio_esc = html.escape(str(episodio_limpio))
 
-    carpeta_dia = obtener_directorio_fecha(download_dir)
+    origen = str(video.get("origen") or "Emision").strip()
+    carpeta_dia = obtener_directorio_destino(download_dir, origen)
 
     # Fuentes ya fallidas: lo que trae la fila de Sheets + lo guardado en disco
     lista_excluidas = _unir_fuentes(
@@ -2765,6 +2788,20 @@ def procesar_descarga_video(video, driver_servidor, sheet_service, download_dir,
             )
 
             ruta_descarga = ULTIMA_DESCARGA.pop("ruta", None)
+
+            if ruta_descarga and origen.lower() == "ciclo":
+                ext = os.path.splitext(ruta_descarga)[1] or ".mp4"
+                nombre_limpio = re.sub(r"[^\w\-]+", "_", str(nombre).strip()).strip("_")
+                nuevo_nombre = f"{nombre_limpio}_{episodio_limpio}{ext}"
+                nueva_ruta = os.path.join(os.path.dirname(ruta_descarga), nuevo_nombre)
+                try:
+                    if os.path.abspath(ruta_descarga) != os.path.abspath(nueva_ruta):
+                        os.replace(ruta_descarga, nueva_ruta)
+                        ruta_descarga = nueva_ruta
+                        logging.info(f"✏️ Archivo renombrado a: {nuevo_nombre}")
+                except Exception as e:
+                    logging.warning(f"⚠️ No se pudo renombrar {ruta_descarga}: {e}")
+
             registrar_archivo_descargado(
                 download_dir, nombre, episodio_limpio, ruta_descarga)
 
@@ -2994,7 +3031,6 @@ def procesar_descarga_video(video, driver_servidor, sheet_service, download_dir,
         # D) Vuelve al inicio del while: descarga con el nuevo enlace y, si
         #    también falla, repite el ciclo (revisión de "¿sigue fallando?")
 
-
 def proceso_local_descargar_archivos(download_dir):
     """
     Se conecta a Google Sheets, lee los animes pendientes, y ejecuta
@@ -3006,7 +3042,7 @@ def proceso_local_descargar_archivos(download_dir):
 
     if not sheet_service:
         logging.error("❌ No se pudo conectar con Google Sheets.")
-        return
+        return False
 
     # 1. Leemos los registros desde tu Google Sheets
     registros_hoja = leer_animes_pendientes(sheet_service)
@@ -3026,6 +3062,7 @@ def proceso_local_descargar_archivos(download_dir):
             "episodio": r.get("episodio"),
             "link_descarga": r.get("enlace"),
             "estado": r.get("estado"),
+            "origen": str(r.get("origen") or "Emision").strip(),
             # Historial de fuentes ya descartadas (según cómo lo devuelva tu hoja)
             "fuentes_fallidas": r.get("fuentes_fallidas") or r.get("fuente_fallida") or "",
         }
@@ -3040,7 +3077,46 @@ def proceso_local_descargar_archivos(download_dir):
     logging.info(f"\nAnimes listos para descargar ({len(videos_finales)}):")
     for idx, video in enumerate(videos_finales, 1):
         logging.info(
-            f"{idx}. {video.get('nombre')} - Ep: {video.get('episodio_buscado')} [{video.get('estado', 'Desconocido')}]")
+            f"{idx}. {video.get('nombre')} - Ep: {video.get('episodio_buscado')} "
+            f"[{video.get('origen')}] [{video.get('estado', 'Desconocido')}]"
+        )
+
+    # 2.5 Candado de cuota para 'Ciclo' (Pendientes):
+    #     Si un anime de Ciclo aún no tiene op_ref.wav y ed_ref.wav,
+    #     solo se descarga el episodio con el número más bajo (semilla).
+    def _num_ep(v):
+        try:
+            return int(re.sub(r"\D+", "", str(v.get("episodio_buscado") or "0")) or 0)
+        except Exception:
+            return 0
+
+    videos_filtrados = []
+    semilla_por_anime = {}  # nombre_lower -> episodio semilla ya elegido
+
+    for v in sorted(videos_finales, key=lambda x: (str(x.get("nombre", "")).lower(), _num_ep(x))):
+        origen_v = str(v.get("origen", "Emision")).strip().lower()
+        nombre_v = str(v.get("nombre", "")).strip()
+        clave_v = nombre_v.lower()
+
+        if origen_v == "ciclo" and not _tiene_referencias_oped(download_dir, nombre_v):
+            if clave_v in semilla_por_anime:
+                logging.info(
+                    f"⏸️ Omitiendo {nombre_v} Ep. {v.get('episodio_buscado')} [Ciclo]: "
+                    f"esperando aprobación de OP/ED del Ep. semilla {semilla_por_anime[clave_v]}."
+                )
+                continue
+            semilla_por_anime[clave_v] = v.get("episodio_buscado")
+            logging.info(
+                f"🌱 Episodio semilla elegido para {nombre_v} [Ciclo]: Ep. {v.get('episodio_buscado')} "
+                f"(aún faltan op_ref.wav / ed_ref.wav)."
+            )
+
+        videos_filtrados.append(v)
+
+    videos_finales = videos_filtrados
+    if not videos_finales:
+        logging.info("🎉 No hay animes pendientes por descargar.")
+        return False
 
     logging.info("\nIniciando descargas automáticamente...")
 
@@ -3075,7 +3151,7 @@ def proceso_local_descargar_archivos(download_dir):
 
             logging.info("\n" + "=" * 60)
             logging.info(
-                f"Descargando: {video.get('nombre')} - Episodio {video.get('episodio_buscado')}")
+                f"Descargando: {video.get('nombre')} [{video.get('origen')}] - Episodio {video.get('episodio_buscado')}")
             logging.info("=" * 60)
 
             if procesar_descarga_video(

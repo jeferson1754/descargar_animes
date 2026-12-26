@@ -491,3 +491,26 @@ def obtener_directorio_fecha(directorio_base):
         logging.info(f"📁 Subcarpeta del día creada: {ruta_fecha}")
 
     return ruta_fecha
+
+def obtener_directorio_destino(directorio_base, origen="Emision"):
+    """
+    Crea y retorna la carpeta de destino según el origen:
+      - 'Emision'  -> <base>/<YYYY-MM-DD>
+      - 'Ciclo'    -> <base>/Pendientes
+      - 'Pelicula' -> <base>/Peliculas
+    """
+    origen_limpio = str(origen or "Emision").strip().lower()
+
+    if origen_limpio == "ciclo":
+        carpeta = "Pendientes"
+    elif origen_limpio == "pelicula":
+        carpeta = "Peliculas"
+    else:
+        return obtener_directorio_fecha(directorio_base)
+
+    ruta = os.path.join(directorio_base, carpeta)
+    if not os.path.exists(ruta):
+        os.makedirs(ruta, exist_ok=True)
+        logging.info(f"📁 Carpeta creada: {ruta}")
+
+    return ruta
