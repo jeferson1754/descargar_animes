@@ -111,15 +111,14 @@ def _version_modelo(nombre: str | None) -> tuple[int, int] | None:
 
 
 def _modelos_superiores(model_preferido: str, version_min_exclusiva: tuple[int, int]) -> list[str]:
-    """Modelos disponibles con versión estrictamente superior a `version_min_exclusiva`."""
-    candidatos = [model_preferido] + \
-        [m for m in MODELOS_FALLBACK if m != model_preferido]
+    """Modelos disponibles con versión estrictamente superior a `version_min_exclusiva`, de mayor a menor."""
+    candidatos = list(dict.fromkeys([model_preferido] + MODELOS_FALLBACK))
     resultado = []
     for m in candidatos:
         v = _version_modelo(m)
         if v is not None and v > version_min_exclusiva:
             resultado.append(m)
-    return resultado
+    return sorted(resultado, key=lambda m: _version_modelo(m) or (0, 0), reverse=True)
 
 
 # versiones anteriores renombraban así; se ignoran
@@ -275,11 +274,15 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
     meta.update({"modelo": "", "fallos": [], "detalle": ""})
     marks = {"op": None, "ed": None}
 
-    modelos_a_probar = (
-        list(modelos_permitidos)
-        if modelos_permitidos is not None
-        else [model] + [m for m in MODELOS_FALLBACK if m != model]
-    )
+    if modelos_permitidos is not None:
+        modelos_a_probar = list(modelos_permitidos)
+    else:
+        candidatos = list(dict.fromkeys([model] + MODELOS_FALLBACK))
+        modelos_a_probar = sorted(
+            candidatos,
+            key=lambda m: _version_modelo(m) or (0, 0),
+            reverse=True,
+        )
     if not modelos_a_probar:
         meta["detalle"] = "no hay modelos superiores disponibles"
         log.warning("No hay modelos de Gemini disponibles para probar.")

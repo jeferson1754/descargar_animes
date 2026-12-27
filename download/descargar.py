@@ -3080,6 +3080,17 @@ def proceso_local_descargar_archivos(download_dir):
             f"{idx}. {video.get('nombre')} - Ep: {video.get('episodio_buscado')} "
             f"[{video.get('origen')}] [{video.get('estado', 'Desconocido')}]"
         )
+        
+    # 2.4 Detectar animes de 'Ciclo' que YA tienen un episodio descargado (Completado)
+    #     esperando que el usuario evalúe OP/ED en Google Sheets.
+    animes_ciclo_esperando_eval = set()
+    for r in registros_hoja:
+        if str(r.get("origen", "")).strip().lower() != "ciclo":
+            continue
+        estado_r = str(r.get("estado", "")).strip().lower()
+        eval_r = str(r.get("evaluacion_gemini", "")).strip()
+        if estado_r == "completado" and not eval_r:
+            animes_ciclo_esperando_eval.add(str(r.get("nombre", "")).strip().lower())
 
     # 2.5 Candado de cuota para 'Ciclo' (Pendientes):
     #     Si un anime de Ciclo aún no tiene op_ref.wav y ed_ref.wav,
@@ -3099,12 +3110,20 @@ def proceso_local_descargar_archivos(download_dir):
         clave_v = nombre_v.lower()
 
         if origen_v == "ciclo" and not _tiene_referencias_oped(download_dir, nombre_v):
+            if clave_v in animes_ciclo_esperando_eval:
+                logging.info(
+                    f"⏸️ Omitiendo {nombre_v} Ep. {v.get('episodio_buscado')} [Ciclo]: "
+                    f"ya hay un episodio descargado esperando evaluación de OP/ED en Sheets."
+                )
+                continue
+
             if clave_v in semilla_por_anime:
                 logging.info(
                     f"⏸️ Omitiendo {nombre_v} Ep. {v.get('episodio_buscado')} [Ciclo]: "
                     f"esperando aprobación de OP/ED del Ep. semilla {semilla_por_anime[clave_v]}."
                 )
                 continue
+
             semilla_por_anime[clave_v] = v.get("episodio_buscado")
             logging.info(
                 f"🌱 Episodio semilla elegido para {nombre_v} [Ciclo]: Ep. {v.get('episodio_buscado')} "
