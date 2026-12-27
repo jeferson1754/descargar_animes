@@ -721,3 +721,43 @@ def guardar_logs_en_sheets(service):
 
     except Exception as e:
         logging.error(f"⚠️ No se pudieron subir los logs a Sheets: {e}")
+        
+def leer_comandos_pendientes(service, nombre_hoja="Comandos", comandos_permitidos=None):
+    """Lee filas de 'Comandos' con Estado == 'PENDIENTE' filtrando por comandos permitidos."""
+    try:
+        resultado = service.spreadsheets().values().get(
+            spreadsheetId=SPREADSHEET_ID,
+            range=f"{nombre_hoja}!A2:D"
+        ).execute()
+        filas = resultado.get("values", [])
+    except Exception as e:
+        logging.warning(f"No se pudo leer la hoja '{nombre_hoja}': {e}")
+        return []
+
+    permitidos = {c.strip().lower() for c in comandos_permitidos} if comandos_permitidos else None
+
+    pendientes = []
+    for idx, fila in enumerate(filas, start=2):
+        cmd = str(fila[0]).strip().lower() if len(fila) > 0 else ""
+        estado = str(fila[1]).strip().upper() if len(fila) > 1 else ""
+        if cmd and estado == "PENDIENTE":
+            if permitidos is None or cmd in permitidos:
+                pendientes.append({"fila": idx, "comando": cmd})
+    return pendientes
+
+
+def actualizar_estado_comando(service, num_fila, estado, resultado="", nombre_hoja="Comandos"):
+    """Actualiza columnas B (Estado) y D (Resultado) en la pestaña 'Comandos'."""
+    try:
+        service.spreadsheets().values().batchUpdate(
+            spreadsheetId=SPREADSHEET_ID,
+            body={
+                "valueInputOption": "USER_ENTERED",
+                "data": [
+                    {"range": f"{nombre_hoja}!B{num_fila}", "values": [[estado]]},
+                    {"range": f"{nombre_hoja}!D{num_fila}", "values": [[resultado[:250]]]},
+                ],
+            },
+        ).execute()
+    except Exception as e:
+        logging.warning(f"No se pudo actualizar estado del comando en fila {num_fila}: {e}")

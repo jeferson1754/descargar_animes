@@ -738,34 +738,43 @@ def mover_videos_y_limpiar_carpetas(directorio_origen, directorio_destino):
     logging.info("\nProceso completado.")
 
 
-def eliminar_txt():
-    """Elimina todos los archivos en formato TXT en la carpeta actual excepto 'requirements.txt' tras confirmación."""
-  # Filtrar archivos .txt excluyendo 'requirements.txt'
-    archivos_txt = [archivo for archivo in os.listdir(
-        '.') if archivo.endswith('.txt') and archivo != 'requirements.txt']
+def eliminar_txt(confirmar_manual=False):
+    """Elimina todos los archivos .txt en la carpeta actual excepto 'requirements.txt'.
+    En modo automático (Docker / sin terminal) no pide confirmación."""
+    archivos_txt = [
+        archivo for archivo in os.listdir('.')
+        if archivo.endswith('.txt') and archivo != 'requirements.txt'
+    ]
 
     if not archivos_txt:
         logging.warning(
-            "No se encontraron archivos TXT en la carpeta actual (excepto 'requirements.txt').")
+            "No se encontraron archivos TXT en la carpeta actual (excepto 'requirements.txt')."
+        )
         return
 
     logging.warning(
-        "Se encontraron los siguientes TXT (excepto 'requirements.txt'):")
+        "Se encontraron los siguientes TXT (excepto 'requirements.txt'):"
+    )
     for archivo in archivos_txt:
         logging.info(archivo)
 
-    confirmar = input(
-        "¿Estás seguro de que deseas eliminar estos archivos? (Presiona Enter para confirmar): ")
+    if confirmar_manual:
+        try:
+            confirmar = input(
+                "¿Estás seguro de que deseas eliminar estos archivos? (Presiona Enter para confirmar): "
+            )
+            if confirmar != '':
+                logging.info("Eliminación cancelada.")
+                return
+        except EOFError:
+            logging.info("Sin entrada interactiva; continuando eliminación automática.")
 
-    if confirmar == '':
-        for archivo in archivos_txt:
-            try:
-                os.remove(archivo)
-                logging.info(f"Eliminado: {archivo}")
-            except Exception as e:
-                logging.info(f"No se pudo eliminar {archivo}: {e}")
-    else:
-        logging.info("Eliminación cancelada.")
+    for archivo in archivos_txt:
+        try:
+            os.remove(archivo)
+            logging.info(f"Eliminado: {archivo}")
+        except Exception as e:
+            logging.warning(f"No se pudo eliminar {archivo}: {e}")
 
 
 def extraer_episodio_archivo(nombre_archivo):

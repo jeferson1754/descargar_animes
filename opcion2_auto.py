@@ -153,6 +153,28 @@ def ejecutar_opcion_2():
             dias_retencion_capturas=3,  # Mantiene capturas de los últimos 3 días
         )
 
+def revisar_comandos_buscador():
+    service = obtener_conexion_google_sheets()
+    if not service:
+        return
+
+    pendientes = leer_comandos_pendientes(service, comandos_permitidos=["buscar"])
+    for item in pendientes:
+        fila = item["fila"]
+        ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        logging.info(f"📩 Comando remoto recibido: /buscar (fila {fila})")
+        actualizar_estado_comando(service, fila, "EN_PROCESO", f"Iniciado {ahora}")
+
+        try:
+            enviar_mensaje_telegram("▶️ Ejecutando <b>/buscar</b> (Opción 2)...")
+            ejecutar_opcion_2()
+            fin = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            actualizar_estado_comando(service, fila, "OK", f"Finalizado {fin}")
+            enviar_mensaje_telegram("✅ Comando <b>/buscar</b> finalizado.")
+        except Exception as e:
+            logging.error(f"❌ Error ejecutando /buscar: {e}")
+            actualizar_estado_comando(service, fila, "ERROR", str(e))
+            enviar_mensaje_telegram(f"❌ Error ejecutando <b>/buscar</b>:\n{str(e)[:300]}")
 
 if __name__ == "__main__":
     ejecutar_opcion_2()
