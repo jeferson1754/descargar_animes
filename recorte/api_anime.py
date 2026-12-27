@@ -264,14 +264,22 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
                  modelos_permitidos: list[str] | None = None) -> dict:
     """
     Devuelve {"op": [...]|None, "ed": [...]|None}.
+    Valida las marcas dentro del bucle de modelos: si un modelo responde pero sin
+    marcas utilizables, continúa probando con los siguientes modelos (de mayor a menor).
     Si se pasa `meta`, se llena con:
-        meta["modelo"]   -> modelo que respondió (o "" si ninguno)
-        meta["fallos"]   -> ["gemini-x (cuota agotada)", ...] modelos que fallaron antes
-        meta["detalle"]  -> texto explicativo si no hubo respuesta
+        meta["modelo"]           -> modelo que dio marcas válidas (o "" si ninguno)
+        meta["fallos"]           -> ["gemini-x (motivo)", ...] modelos que fallaron o sin marcas
+        meta["modelos_sin_marcas"] -> ["gemini-4-hydrogen", ...] modelos que respondieron sin OP/ED válido
+        meta["detalle"]          -> texto explicativo si no hubo marcas
     """
     if meta is None:
         meta = {}
-    meta.update({"modelo": "", "fallos": [], "detalle": ""})
+    meta.update({
+        "modelo": "",
+        "fallos": [],
+        "modelos_sin_marcas": [],
+        "detalle": "",
+    })
     marks = {"op": None, "ed": None}
 
     if modelos_permitidos is not None:
@@ -319,10 +327,10 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
                 raise RuntimeError(
                     f"Archivo en Gemini en estado {uploaded.state.name}")
 
-            data = None
-            ultimo_motivo = "sin respuesta"
             for modelo_actual in modelos_a_probar:
                 log.info("🤖 Intentando análisis con el modelo: %s", modelo_actual)
+                data = None
+                ultimo_motivo = "sin respuesta"
 
                 for attempt in range(1, 4):
                     try:
@@ -334,7 +342,6 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
                                 response_mime_type="application/json"),
                         )
                         data = json.loads(resp.text)
-                        meta["modelo"] = modelo_actual
                         break
                     except Exception as e:
                         error_str = str(e)
@@ -349,16 +356,44 @@ def gemini_marks(src: Path, duration: float, threads: int, model: str,
 
                         time.sleep(5 * attempt)
 
-                if data:
-                    break
-                meta["fallos"].append(f"{modelo_actual} ({ultimo_motivo})")
+                if not data:
+                    meta["fallos"].append(f"{modelo_actual} ({ultimo_motivo})")
+                    continue
 
-            if not data:
-                log.error(
-                    "❌ Todos los modelos de Gemini fallaron o agotaron su cuota.")
-                meta["detalle"] = "todos los modelos fallaron: " + \
-                    "; ".join(meta["fallos"])
-                return marks
+                if isinstance(data, list) and data:
+                    data = data[0]
+
+                raw_actual = {"op": None, "ed": None}
+                if data.get("op_start") is not None and data.get("op_end") is not None:
+                    raw_actual["op"] = [float(data["op_start"]), float(data["op_end"])]
+                if data.get("ed_start") is not None and data.get("ed_end") is not None:
+                    raw_actual["ed"] = [float(data["ed_start"]), float(data["ed_end"])]
+
+                reasons_actual: list[str] = []
+                valid_actual = validate_marks(raw_actual, duration, verbose=True, reasons=reasons_actual)
+
+                if valid_actual["op"] or valid_actual["ed"]:
+                    meta["modelo"] = modelo_actual
+                    marks = raw_actual
+                    return marks
+
+                motivo_sin = "; ".join(reasons_actual) if reasons_actual else "sin marcas válidas"
+                log.warning(
+                    "⚠️ %s respondió, pero sin marcas utilizables (%s). Probando siguiente modelo...",
+                    modelo_actual, motivo_sin
+                )
+                meta["modelos_sin_marcas"].append(modelo_actual)
+                meta["fallos"].append(f"{modelo_actual} (sin marcas: {motivo_sin})")
+
+            if meta["modelos_sin_marcas"]:
+                meta["detalle"] = (
+                    "todos los modelos consultados coincidieron en no encontrar OP/ED válido: "
+                    + ", ".join(meta["modelos_sin_marcas"])
+                )
+            else:
+                log.error("❌ Todos los modelos de Gemini fallaron o agotaron su cuota.")
+                meta["detalle"] = "todos los modelos fallaron: " + "; ".join(meta["fallos"])
+            return marks
 
         finally:
             try:
@@ -886,6 +921,7 @@ def get_marks(
         reasons: list[str] = []
         marks = validate_marks(raw, duration, reasons=reasons)
         detail["intentos"] = meta.get("fallos", [])
+        sin_marcas_modelos = meta.get("modelos_sin_marcas", [])
 
         # ---- Resultado para la hoja ----
         def _fmt(r):
@@ -895,14 +931,23 @@ def get_marks(
             detalle = f"✅ Funcionó | OP: {_fmt(marks['op'])} | ED: {_fmt(marks['ed'])}"
             if meta.get("fallos"):
                 detalle += " | antes falló: " + "; ".join(meta["fallos"])
+            modelo_hoja = modelo_ok
+        elif sin_marcas_modelos and len(sin_marcas_modelos) >= 2:
+            # Al menos 2 modelos coincidieron en que no hay OP/ED válido: se procesa todo a xN
+            modelos_txt = ", ".join(sin_marcas_modelos)
+            detalle = f"✅ Sin OP/ED confirmado por [{modelos_txt}] → procesado completo"
+            modelo_hoja = f"Consenso sin OP/ED ({modelos_txt})"
         elif modelo_ok:
             detalle = "❌ No funcionó: Gemini respondió pero sin marcas válidas de OP/ED"
+            modelo_hoja = modelo_ok
         else:
-            detalle = "❌ No funcionó: " + \
-                (meta.get("detalle") or "sin respuesta")
-        modelo_hoja = modelo_ok or f"{args.gemini_model} (sin respuesta)"
+            detalle = "❌ No funcionó: " + (meta.get("detalle") or "sin respuesta")
+            modelo_hoja = f"{args.gemini_model} (sin respuesta)"
+
         if registrar_resultado_sheets and (
-                (marks["op"] or marks["ed"]) or registrar_fallo_sheets):
+                (marks["op"] or marks["ed"])
+                or (sin_marcas_modelos and len(sin_marcas_modelos) >= 2)
+                or registrar_fallo_sheets):
             registrar_gemini(
                 src, cache_path.parent, modelo_hoja, detalle,
                 ubicacion=ubicacion_sheets,
@@ -914,6 +959,9 @@ def get_marks(
                 **{k: list(v) if v else None for k, v in marks.items()},
                 "model": modelo_ok}
             save_cache(cache_path, cache)
+        elif sin_marcas_modelos and len(sin_marcas_modelos) >= 2:
+            detail["model"] = f"Consenso sin OP/ED ({', '.join(sin_marcas_modelos)})"
+            return marks, "Gemini-SinOpEd", detail
         elif modelo_ok:
             detail["reason"] = (f"Gemini ({modelo_ok}) respondió, pero sin marcas utilizables"
                                 + (": " + "; ".join(reasons) if reasons else ""))
@@ -1329,7 +1377,7 @@ def ejecucion_recortador() -> int:
     cache = load_cache(cache_path)
 
     if not args.forzar:
-        if hora in HORAS_EJECUCION:
+        if hora not in HORAS_EJECUCION:
             log.info("⏰ Fuera de horario de recorte (solo 15:00 y 19:00). Hora actual: %02d:%02d.",
                      hora, ahora.minute)
             return 0
