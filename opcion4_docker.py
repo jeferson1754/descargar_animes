@@ -9,11 +9,15 @@ from utilidades.limpieza import (
     limpiar_videos_antiguos,
     limpiar_carpetas_fechas_vacias,
 )
+import sys
+import subprocess
 from base_excel import (
     obtener_conexion_google_sheets,
     leer_animes_pendientes,
     verificar_animes_desaparecidos,
     guardar_logs_en_sheets,
+    leer_comandos_pendientes,
+    actualizar_estado_comando,
 )
 
 import time
@@ -51,7 +55,7 @@ def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
         if actualizados > 0:
             registros_sheets = leer_animes_pendientes(sheet_service)
 
-# 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
+    # 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
     # de cualquier episodio que hayas aprobado en Google Sheets ('OP bien' / 'ED bien')
     try:
         base_path = Path(download_dir)
@@ -107,11 +111,12 @@ def ejecutar_opcion_4():
 
         ejecucion_recortador()
 
-        if sheet_service:
-            guardar_logs_en_sheets(sheet_service)
             
         _sincronizar_y_limpiar_vistos(download_dir, sheet_service)
         limpiar_carpetas_fechas_vacias(download_dir)
+        
+        if sheet_service:
+            guardar_logs_en_sheets(sheet_service)
 
         # Un único mensaje de cierre según el resultado
         if se_descargaron_archivos:
@@ -127,35 +132,78 @@ def ejecutar_opcion_4():
 
         enviar_mensaje_telegram(mensaje_final)
 
+def revisar_comandos_descargador():
+    """Revisa la hoja 'Comandos' y ejecuta /descargar o /recortar."""
+    service = obtener_conexion_google_sheets()
+    if not service:
+        return
+
+    pendientes = leer_comandos_pendientes(
+        service, comandos_permitidos=["descargar", "recortar"]
+    )
+    for item in pendientes:
+        fila = item["fila"]
+        cmd = item["comando"]
+        ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        logging.info(f"📩 Comando remoto recibido: /{cmd} (fila {fila})")
+        actualizar_estado_comando(service, fila, "EN_PROCESO", f"Iniciado {ahora}")
+
+        try:
+            if cmd == "descargar":
+                enviar_mensaje_telegram("▶️ Ejecutando <b>/descargar</b> (Opción 4)...")
+                ejecutar_opcion_4()
+            elif cmd == "recortar":
+                enviar_mensaje_telegram("▶️ Ejecutando <b>/recortar</b> (--forzar)...")
+                subprocess.run(
+                    [sys.executable, "-m", "recorte.api_anime", "--forzar"],
+                    check=True,
+                )
+
+            fin = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            actualizar_estado_comando(service, fila, "OK", f"Finalizado {fin}")
+            enviar_mensaje_telegram(f"✅ Comando <b>/{cmd}</b> finalizado.")
+        except Exception as e:
+            logging.error(f"❌ Error ejecutando /{cmd}: {e}")
+            actualizar_estado_comando(service, fila, "ERROR", str(e))
+            enviar_mensaje_telegram(
+                f"❌ Error ejecutando <b>/{cmd}</b>:\n{str(e)[:300]}"
+            )
 
 if __name__ == "__main__":
-    # Horarios programados para el buscador: de 8:00 a 18:00 cada 2 horas
-    horarios_objetivo = [(15, 0), (19, 0)]
-    
-    print('Script iniciado. Esperando horarios programados (08:00, 10:00, 12:00, 14:00, 16:00, 18:00)...')
-    
+    # Horarios programados para descargador + recortador
+    horarios_objetivo = [(15, 0), (19, 0), (21, 0)]
+
+    print('Script iniciado. Esperando horarios programados (15:00, 19:00, 21:00)...')
+
     ultimo_ejecutado = None
+    ultimo_check_cmd = 0
 
     while True:
         ahora = datetime.now()
         hora_actual = (ahora.hour, ahora.minute)
-        
+
         # Si coincide con uno de los horarios y no se ha ejecutado en este mismo minuto
         if hora_actual in horarios_objetivo and ultimo_ejecutado != hora_actual:
             print(f"[{ahora.strftime('%Y-%m-%d %H:%M:%S')}] ¡Hora programada alcanzada! Ejecutando ejecutar_opcion_4()...")
             try:
-                # Llamamos a tu función principal que ya contiene todo el flujo
-                ejecutar_opcion_4() 
+                ejecutar_opcion_4()
             except Exception as e:
                 print(f"Error durante la ejecución: {e}")
-            
-            # Marcar este horario como ejecutado para evitar bucles en el mismo minuto
+
             ultimo_ejecutado = hora_actual
-            
+
         # Si cambió el minuto, reiniciamos el registro para permitir la próxima ejecución
         if ultimo_ejecutado and ultimo_ejecutado != hora_actual:
             ultimo_ejecutado = None
-            
+
+        # Revisar comandos remotos de Telegram (/descargar, /recortar) cada 60 segundos
+        if time.time() - ultimo_check_cmd >= 60:
+            ultimo_check_cmd = time.time()
+            try:
+                revisar_comandos_descargador()
+            except Exception as e:
+                logging.error(f"Error revisando comandos remotos: {e}")
+
         # Pausar 30 segundos antes de volver a revisar la hora
         time.sleep(30)
 
