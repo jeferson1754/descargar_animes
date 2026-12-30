@@ -896,6 +896,11 @@ def get_marks(
                     detail["model"] = modelo_audio
                     log.info("  🎵 Marcas detectadas localmente por huella de audio: %s", modelo_audio)
 
+                    # Actualiza la fecha de último uso para que limpieza de 30 días no borre series activas
+                    for wav in (carpeta_ref / "op_ref.wav", carpeta_ref / "ed_ref.wav"):
+                        if wav.is_file():
+                            os.utime(wav, None)
+
                     cache["marks"][gkey] = {
                         **{k: list(v) if v else None for k, v in marks.items()},
                         "model": modelo_audio,

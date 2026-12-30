@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import time
+import shutil
 
 
 _PATRON_CARPETA_FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -514,3 +515,55 @@ def obtener_directorio_destino(directorio_base, origen="Emision"):
         logging.info(f"📁 Carpeta creada: {ruta}")
 
     return ruta
+
+def limpiar_referencias_oped_antiguas(download_dir, dias_retencion=30):
+    """
+    Elimina subcarpetas dentro de 'referencias_oped/' cuya última modificación
+    (de la carpeta o de sus archivos .wav) tenga más de `dias_retencion` días.
+    """
+    refs_dir = Path(download_dir) / "referencias_oped"
+    if not refs_dir.is_dir():
+        return 0
+
+    ahora = time.time()
+    limite_segundos = dias_retencion * 86400
+    eliminadas = 0
+
+    logging.info(
+        f"🎵 Verificando referencias OP/ED con más de {dias_retencion} días sin uso en: {refs_dir}"
+    )
+
+    for carpeta in refs_dir.iterdir():
+        if not carpeta.is_dir():
+            continue
+
+        try:
+            # Toma la fecha más reciente entre la carpeta y cualquier archivo dentro
+            ultimo_uso = carpeta.stat().st_mtime
+            for archivo in carpeta.rglob("*"):
+                if archivo.is_file():
+                    ultimo_uso = max(ultimo_uso, archivo.stat().st_mtime)
+
+            dias_inactiva = (ahora - ultimo_uso) / 86400
+
+            if (ahora - ultimo_uso) > limite_segundos:
+                shutil.rmtree(carpeta)
+                eliminadas += 1
+                logging.info(
+                    f"  🗑️ Referencia eliminada ({int(dias_inactiva)} días sin uso): {carpeta.name}"
+                )
+        except Exception as e:
+            logging.warning(
+                f"  ⚠️ No se pudo revisar/eliminar la referencia '{carpeta.name}': {e}"
+            )
+
+    if eliminadas == 0:
+        logging.info(
+            f"🎵 No hay referencias OP/ED con más de {dias_retencion} días para eliminar."
+        )
+    else:
+        logging.info(
+            f"✅ Se eliminaron {eliminadas} carpeta(s) antigua(s) de referencias OP/ED."
+        )
+
+    return eliminadas

@@ -8,6 +8,7 @@ from utilidades.limpieza import (
     limpiar_videos_vistos,
     limpiar_videos_antiguos,
     limpiar_carpetas_fechas_vacias,
+    limpiar_referencias_oped_antiguas,
 )
 from base_excel import (
     obtener_conexion_google_sheets,
@@ -107,6 +108,9 @@ def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
         dias_retencion_videos=7,
         sheet_service=sheet_service,
     )
+
+    # 6. Elimina carpetas de referencias_oped/ con más de 30 días (1 mes) sin uso
+    limpiar_referencias_oped_antiguas(download_dir, dias_retencion=30)
 
 def ejecutar_opcion_4():
     download_dir = DOWNLOAD_DIR if os.path.exists(
