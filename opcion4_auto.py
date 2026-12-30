@@ -1,6 +1,6 @@
 import os
 import logging
-from config import DOWNLOAD_DIR, DOWNLOAD_DIR_2, URL_ANIMES_VISTOS
+from config import DOWNLOAD_DIR, DOWNLOAD_DIR_2, URL_ANIMES_VISTOS, URL_ANIMES_PENDIENTES
 from animes.buscador import extraer_nombres_anime
 from download.descargar import proceso_local_descargar_archivos
 from utilidades.limpieza import (
@@ -31,28 +31,65 @@ logging.basicConfig(level=logging.INFO,
 
 
 def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
-    """Marca como 'Visto' en Sheets lo que ya no está en la web y limpia videos."""
+    """Marca como 'Visto' en Sheets lo que ya no está en la web (emisión y pendientes) y limpia videos."""
     if not sheet_service:
         logging.warning("⚠️ Sin conexión a Google Sheets: se omite limpieza de videos.")
         return
 
     registros_sheets = leer_animes_pendientes(sheet_service)
-    animes_web = extraer_nombres_anime(
+    estados_obj = ("pendiente", "completado", "descargado")
+    hubo_cambios = 0
+
+    # Separar registros de Ciclo/Pendientes vs normales (emisión)
+    registros_ciclo = [
+        r for r in registros_sheets
+        if str(r.get("origen", "")).strip().lower() == "ciclo"
+    ]
+    registros_normales = [
+        r for r in registros_sheets
+        if str(r.get("origen", "")).strip().lower() != "ciclo"
+    ]
+
+    # 1. Verificar animes normales contra URL_ANIMES_VISTOS
+    animes_web_vistos = extraer_nombres_anime(
         URL_ANIMES_VISTOS, download_dir, retornar_none_si_error=True
     )
+    
+    logging.info(
+        f"📋 Registros normales: {len(registros_normales)} | Registros ciclo (pendientes): {len(registros_ciclo)}"
+    )
 
-    if animes_web is not None:
-        actualizados = verificar_animes_desaparecidos(
+    if animes_web_vistos is not None and registros_normales:
+        hubo_cambios += verificar_animes_desaparecidos(
             sheet_service,
-            registros_sheets,
-            animes_web,
-            estados_objetivo=("pendiente", "completado", "descargado"),
+            registros_normales,
+            animes_web_vistos,
+            estados_objetivo=estados_obj,
         )
-        if actualizados > 0:
-            registros_sheets = leer_animes_pendientes(sheet_service)
 
-    # 0. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
-    # de cualquier episodio que hayas aprobado en Google Sheets ('OP bien' / 'ED bien')
+    # 2. Verificar capítulos pendientes (Ciclo) contra URL_ANIMES_PENDIENTES
+    animes_web_pendientes = extraer_nombres_anime(
+        URL_ANIMES_PENDIENTES, download_dir, retornar_none_si_error=True
+    )
+    
+    logging.info(
+        f"🌐 Animes detectados en URL pendientes ({len(animes_web_pendientes or [])}): {list(animes_web_pendientes or [])[:5]}"
+    )
+    
+    if animes_web_pendientes is not None and registros_ciclo:
+        hubo_cambios += verificar_animes_desaparecidos(
+            sheet_service,
+            registros_ciclo,
+            animes_web_pendientes,
+            estados_objetivo=estados_obj,
+            permitir_lista_vacia=True,
+            ignorar_origenes=("pelicula",),
+        )
+
+    if hubo_cambios > 0:
+        registros_sheets = leer_animes_pendientes(sheet_service)
+
+    # 3. Antes de borrar videos marcados como 'Visto', extrae las referencias .wav
     try:
         base_path = Path(download_dir)
         cache_recorte = load_cache(base_path / "anime_x3_cache.json")
@@ -60,10 +97,10 @@ def _sincronizar_y_limpiar_vistos(download_dir, sheet_service):
     except Exception as e:
         logging.warning(f"⚠️ No se pudieron sincronizar referencias antes de limpiar vistos: {e}")
 
-    # 1. Elimina los episodios marcados como 'Visto'
+    # 4. Elimina los episodios marcados como 'Visto' (incluye los de Pendientes)
     limpiar_videos_vistos(download_dir, registros_sheets, sheet_service=sheet_service)
 
-    # 2. Elimina videos con más de 7 días que NO estén Pendientes/Completados ni Vistos
+    # 5. Elimina videos con más de 7 días que NO estén Pendientes/Completados ni Vistos
     limpiar_videos_antiguos(
         download_dir,
         registros_sheets,

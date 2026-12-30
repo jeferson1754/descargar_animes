@@ -12,8 +12,8 @@ DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", r"D:\Xampp\htdocs\descargar_animes
 
 DOWNLOAD_DIR_2 = r"D:\Xampp\htdocs\descargar_animes\Descargas"
 
-#SERVIDOR = "https://inventarioncc.infinityfreeapp.com/"
-SERVIDOR = "http://localhost:8080/"
+SERVIDOR = "https://inventarioncc.infinityfreeapp.com/"
+#SERVIDOR = "http://localhost:8080/"
 
 URL_ANIMES_VISTOS = f"{SERVIDOR}Anime/Emision/?faltantes=&accion=HOY"
 URL_ANIMES_PENDIENTES = f"{SERVIDOR}Anime/Emision/pendientes.php"

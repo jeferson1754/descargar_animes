@@ -600,9 +600,11 @@ def _expandir_episodios_web(animes_encontrados_web):
 
 def verificar_animes_desaparecidos(
     sheet_service,
-    animes_registrados_sheets,
+    registros_sheets,
     animes_encontrados_web,
-    estados_objetivo=("pendiente",),
+    estados_objetivo=("pendiente", "completado", "descargado"),
+    permitir_lista_vacia=False,
+    ignorar_origenes=("ciclo", "pelicula"),
 ):
     """
     Compara los animes en Google Sheets con los encontrados en la web.
@@ -618,16 +620,20 @@ def verificar_animes_desaparecidos(
         )
         return 0
 
+    if not animes_encontrados_web and not permitir_lista_vacia:
+        logging.info("ℹ️ Lista web vacía o sin datos; se omite verificación por seguridad.")
+        return 0
+
     animes_web_set = _expandir_episodios_web(animes_encontrados_web)
     objetivos = {e.strip().lower() for e in estados_objetivo}
+    ignorados = {o.strip().lower() for o in ignorar_origenes}
 
-    logging.info(
-        "🔍 Verificando episodios frente al servidor web actual...")
+    logging.info("🔍 Verificando episodios frente al servidor web actual...")
 
     actualizaciones_realizadas = 0
 
-    for item in animes_registrados_sheets:
-        if str(item.get("origen", "")).strip().lower() in ("ciclo", "pelicula"):
+    for item in registros_sheets:
+        if str(item.get("origen", "")).strip().lower() in ignorados:
             continue
         if item.get("estado", "").strip().lower() in objetivos:
             nombre_sheet = str(item.get("nombre", "")).strip().lower()
@@ -636,7 +642,8 @@ def verificar_animes_desaparecidos(
             # Si el anime y episodio YA NO figuran en la web actual -> está Visto
             if (nombre_sheet, episodio_sheet) not in animes_web_set:
                 logging.info(
-                    f"👁️ '{item.get('nombre')}' Ep. {episodio_sheet} ya no está en la web. Cambiando a 'Visto'...")
+                    f"👁️ '{item.get('nombre')}' Ep. {episodio_sheet} ya no está en la web. Cambiando a 'Visto'..."
+                )
 
                 exito = actualizar_estado_google_sheets(
                     sheet_service,
@@ -651,10 +658,12 @@ def verificar_animes_desaparecidos(
 
     if actualizaciones_realizadas > 0:
         logging.info(
-            f"✅ Se actualizaron {actualizaciones_realizadas} episodio(s) a 'Visto'.")
+            f"✅ Se actualizaron {actualizaciones_realizadas} episodio(s) a 'Visto'."
+        )
     else:
         logging.info(
-            "ℹ️ Todos los episodios revisados siguen vigentes en el servidor.")
+            "ℹ️ Todos los episodios revisados siguen vigentes en el servidor."
+        )
     return actualizaciones_realizadas
 
 
