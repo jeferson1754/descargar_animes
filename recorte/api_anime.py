@@ -556,6 +556,19 @@ def registrar_gemini(
         log.warning("  No se pudo registrar Gemini en Sheets: %s", e)
 
 
+def _parsear_marcas_detalle(detalle: str) -> dict:
+    """Extrae OP/ED desde texto tipo 'OP: 72-162s | ED: 1335-1425s'."""
+    marcas = {"op": None, "ed": None}
+    if not detalle:
+        return marcas
+    m_op = re.search(r"OP:\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)s", detalle, re.I)
+    m_ed = re.search(r"ED:\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)s", detalle, re.I)
+    if m_op:
+        marcas["op"] = [float(m_op.group(1)), float(m_op.group(2))]
+    if m_ed:
+        marcas["ed"] = [float(m_ed.group(1)), float(m_ed.group(2))]
+    return marcas
+
 # --------------------------------------------------------------------------- #
 # Referencias de audio validadas (OP/ED)
 # --------------------------------------------------------------------------- #
@@ -574,6 +587,10 @@ def sincronizar_referencias_validadas(in_dir: Path, cache: dict) -> None:
 
     refs_dir = in_dir / REFS_DIRNAME
     for item in filas:
+        
+        archivo_str = str(item.get("archivo", "")).strip().lower()
+        if not archivo_str or archivo_str.startswith("[eliminado]"):
+            continue
 
         eval_txt = str(item.get("evaluacion_gemini", "")).strip().lower()
         if not eval_txt:
@@ -597,22 +614,54 @@ def sincronizar_referencias_validadas(in_dir: Path, cache: dict) -> None:
 
         original, _ = _buscar_archivos_reproceso(in_dir, item)
         if not original or not original.is_file():
+            log.warning("  ⚠️ Audio-Ref no guardado para '%s' Ep. %s: no se encontró el original.",
+                        nombre, item.get("episodio"))
             continue
 
         gkey = f"gemini:{original.name}:{original.stat().st_size}"
         entry = cache.get("marks", {}).get(gkey)
-        if not entry:
+
+        if entry:
+            op_rango = entry.get("op")
+            ed_rango = entry.get("ed")
+        else:
+            # Respaldo: leer OP/ED desde la columna 'Detalle' de Google Sheets
+            parsed = _parsear_marcas_detalle(str(item.get("detalle_gemini", "") or item.get("detalle", "")))
+            op_rango, ed_rango = parsed["op"], parsed["ed"]
+            if op_rango or ed_rango:
+                log.info("  ℹ️ Audio-Ref '%s' Ep. %s: marcas recuperadas desde Sheets.",
+                         nombre, item.get("episodio"))
+
+        if not (op_rango or ed_rango):
+            log.warning("  ⚠️ Audio-Ref no guardado para '%s' Ep. %s: sin marcas en caché ni en Sheets.",
+                        nombre, item.get("episodio"))
             continue
+        
+        op_wav = carpeta_ref / "op_ref.wav"
+        ed_wav = carpeta_ref / "ed_ref.wav"
+        op_antes = op_wav.is_file()
+        ed_antes = ed_wav.is_file()
 
         guardar_referencia_aped(
             FFMPEG,
             original,
             refs_dir,
             nombre,
-            op=entry.get("op") if falta_op else None,
-            ed=entry.get("ed") if falta_ed else None,
+            op=op_rango if falta_op else None,
+            ed=ed_rango if falta_ed else None,
         )
 
+        creados = []
+        if falta_op and not op_antes and op_wav.is_file():
+            creados.append("op_ref.wav")
+        if falta_ed and not ed_antes and ed_wav.is_file():
+            creados.append("ed_ref.wav")
+
+        if creados:
+            log.info(
+                "  ✅ Audio-Ref creado para '%s' Ep. %s: %s",
+                nombre, item.get("episodio"), " y ".join(creados)
+            )
 
 # --------------------------------------------------------------------------- #
 # Validación y construcción de tramos
